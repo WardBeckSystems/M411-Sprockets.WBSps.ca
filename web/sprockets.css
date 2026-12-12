@@ -82,7 +82,7 @@
 .lb-mod .film-gap { fill: #475569; }
 .lb-mod .film-gap.lit { fill: #ff3b2f; filter: drop-shadow(0 0 2px #ff3b2f); }
 .lb-mod .film-fhead-play .film-gap.lit { fill: #22c55e; filter: drop-shadow(0 0 2px #22c55e); }
-.lb-mod .film-fhead-play { cursor: ew-resize; }
+.lb-mod .film-fhead-play { cursor: ew-resize; touch-action: none; }
 .lb-mod .film-fhead-play:hover > rect:first-child { stroke: #22c55e; stroke-width: 2; }
 .lb-mod .film-lane { fill: rgba(255, 210, 140, calc(0.05 + var(--a, 0) * 0.12)); }
 /* the audio written on the film in the theme's colour, its legend ink (user, 2026-12-06: "the writing of the audio
