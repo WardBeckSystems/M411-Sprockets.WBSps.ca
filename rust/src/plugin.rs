@@ -86,8 +86,12 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     if !tracks.is_empty() {
         h = h.step(tracks.join("; "));
     }
+    // The play head reads the mag film off the disk, so the film is its origin. The record head with no track set
+    // waits for one by design (idle). Why: the signal map, XTM #25.
     Some(if play {
-        h.step("Recorded to the mag film (BWF files, time-stamped with house timecode), played back off the play head")
+        h.origin("mag film: SPROCKETS BWF files").step("Recorded to the mag film (BWF files, time-stamped with house timecode), played back off the play head")
+    } else if tracks.is_empty() {
+        h.step("SPROCKETS record head: the M411 tracks, one channel each").idle()
     } else {
         h.step("SPROCKETS record head: the M411 tracks, one channel each")
     })
