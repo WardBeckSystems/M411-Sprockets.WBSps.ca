@@ -28,7 +28,7 @@ import { shownFrames, putText, putVar, drawWhenShown } from '../../src/modules/v
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 import { Pod22Rack8 } from '../../src/meters/pod22';
 import { sprockets, tcLabel, type Track } from './sprockets';
-import { filmFace, PERF_PX, RECORD_X } from './FILM';
+import { filmFace, PERF_PX, RECORD_X, viewerX, VIEWER_Y } from './FILM';
 import { FilmTrace } from './film-trace';
 import { esc, flowList, dB, dotMatrix, mmss } from './kit';
 import { editTape, tapeBusy } from '../../src/modules/masking-tape';
@@ -282,7 +282,16 @@ export class SprocketsView {
         const x = (ev.clientX - m.e) / m.a;
         const p = Math.round((x - RECORD_X) / PERF_PX);
         this.setOffset(p);
-        ph.g.setAttribute('transform', `translate(${RECORD_X + Math.min(sprockets.s.film?.offset_perfs ?? 0, 64) * PERF_PX} 0)`);
+        const play = RECORD_X + Math.min(sprockets.s.film?.offset_perfs ?? 0, 64) * PERF_PX;
+        ph.g.setAttribute('transform', `translate(${play} 0)`);
+        // The tape viewer goes with the head; its bars are written again for the new place on the next answer.
+        const v = ph.svg.querySelector<SVGGElement>('[data-film-viewer]'), cx = viewerX(play);
+        if (v && v.dataset.filmViewer !== String(cx)) {
+          v.dataset.filmViewer = String(cx);
+          v.setAttribute('transform', `translate(${cx} ${VIEWER_Y})`);
+          v.querySelector('[data-film-viewer-film]')?.setAttribute('transform', `translate(${-cx} ${-VIEWER_Y})`);
+          this.filmStamp = -1;
+        }
       };
       const up = () => { ph.g.removeEventListener('pointermove', move); this.dragging = false; this.render(); };
       ph.g.addEventListener('pointermove', move);

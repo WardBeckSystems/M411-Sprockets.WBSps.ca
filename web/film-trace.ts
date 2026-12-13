@@ -7,12 +7,21 @@
  */
 
 import { sprockets } from './sprockets';
-import { paintFilm, shownScale, laneOf, spliceSvg, burnSvg, PERF_PX, RECORD_X } from './FILM';
+import { paintFilm, shownScale, laneOf, spliceSvg, burnSvg, PERF_PX, RECORD_X, LENS_R } from './FILM';
+
+/**
+ * Gives the bars a px of film for a level (0 … 1) under the tape viewer: none in silence, one each 10 px when weak, one
+ * each 1.8 px at full level. Why: the user's "closely and far spaced lines" (2026-12-13).
+ */
+const barsPerPx = (a: number) => (a < 0.05 ? 0 : 1 / (1.8 + 8.2 * Math.pow(1 - a, 1.5)));
 
 /** The trace of the FILM. Why: index.ts keeps one for the rack and paints it on each answer of the Tap. */
 export class FilmTrace {
-  /** What the RECORD head put on the film: for each lane, (perforation, level) as the film moved past it. */
-  private flux: Array<Array<[number, number]>> = [];
+  /**
+   * What the RECORD head put on the film: for each lane, (perforation, level, phase) as the film moved past it. The
+   * phase counts the viewer's bars from the start of the run, so a bar keeps its place on the film from answer to answer.
+   */
+  private flux: Array<Array<[number, number, number]>> = [];
   /**
    * Where the stock was cut (user, 2026-12-04: "WHEN record is hit the stock gets chopped and the recording to disk
    * begins"): the perforation at the RECORD head, and if the take started (or stopped) there.
@@ -67,13 +76,14 @@ export class FilmTrace {
       const i = +p.dataset.filmTrace!, run = this.flux[i]!;
       const db = on ? f.in[i] ?? -120 : -120;
       const a = Math.max(0, Math.min(1, (db + 60) / 60));
-      if (!run.length || perfs - run[run.length - 1]![0] > 0.25) run.push([perfs, a]);
+      const prev = run[run.length - 1];
+      if (!prev || perfs - prev[0] > 0.25) run.push([perfs, a, prev ? prev[2] + barsPerPx(a) * (perfs - prev[0]) * k : 0]);
       while (run.length && perfs - run[0]![0] > span) run.shift();
       const { y, h } = laneOf(n, i), mid = y + h / 2, amp = (h / 2) * 0.85;
       // The flux: an envelope around the centre line of the lane. Now is at the RECORD head; older is further right.
       let up = '', down = '';
       // The newest level goes ahead of the head (clipped there) until the next answer draws it.
-      const ahead = run.length ? [[perfs + lead, run[run.length - 1]![1]] as [number, number]] : [];
+      const ahead = run.length ? [[perfs + lead, run[run.length - 1]![1], 0] as [number, number, number]] : [];
       const all = run.concat(ahead);
       for (let j = all.length - 1; j >= 0; j--) {
         const [pp, v] = all[j]!, x = (RECORD_X + (perfs - pp) * k).toFixed(1);
@@ -82,6 +92,27 @@ export class FilmTrace {
       }
       p.setAttribute('d', up ? `${up}${down}Z` : '');
     });
+    // The tape viewer: under its lens, each lane a row of bars across the lane where the phase passes a whole number.
+    const viewer = el.querySelector<SVGGElement>('[data-film-viewer]');
+    if (viewer) {
+      // What the lens shows now and in the second the film slides on before the next answer, in px of the front view.
+      const cx = +viewer.dataset.filmViewer!, x0 = cx - LENS_R - speed * k - 2, x1 = cx + LENS_R + 2;
+      const p0 = perfs - (x1 - RECORD_X) / k, p1 = perfs - (x0 - RECORD_X) / k;
+      viewer.querySelectorAll<SVGPathElement>('[data-film-mag]').forEach((path) => {
+        const i = +path.dataset.filmMag!, run = this.flux[i] ?? [];
+        const { y, h } = laneOf(n, i), y0 = (y + h * 0.12).toFixed(1), bh = (h * 0.76).toFixed(1);
+        let d = '';
+        for (let j = 1; j < run.length; j++) {
+          const [pa, , fa] = run[j - 1]!, [pb, , fb] = run[j]!;
+          if (pb < p0 || pa > p1 || fb <= fa) continue;
+          for (let b = Math.floor(fa) + 1; b <= fb; b++) {
+            const pp = pa + ((b - fa) / (fb - fa)) * (pb - pa);
+            if (pp >= p0 && pp <= p1) d += `M${(RECORD_X + (perfs - pp) * k).toFixed(1)} ${y0}v${bh}`;
+          }
+        }
+        if (path.getAttribute('d') !== d) path.setAttribute('d', d); // Written only when the flux there changed.
+      });
+    }
     // Slide on at the speed of the film until the next answer (the compositor does it, no frame loop).
     const px = speed * k;
     el.querySelectorAll<SVGGElement>('[data-film-scroll]').forEach((g) => {

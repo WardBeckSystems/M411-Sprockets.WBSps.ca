@@ -161,3 +161,8 @@
 /* no little meters by the screws (user, 2026-12-09: "no need for little VU meters near module screws"): the channel
    picks stay on the IN screw's menu */
 .lb-mod .lb-band { display: none !important; }
+/* the magnetic tape viewer on the film right after the PLAY head (FILM.ts viewerSvg): the same in every theme, as the film is */
+.lb-mod .film-viewer { pointer-events: none; }
+.lb-mod .film-v-coat { fill: #b07442; }
+.lb-mod .film-mag path { fill: none; stroke: #3a1a06; stroke-width: 1.2; stroke-linecap: butt; }
+.lb-mod .film-v-lbl { font: 600 8px 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.9px; fill: #e6e8ea; }

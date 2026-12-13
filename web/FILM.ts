@@ -14,6 +14,8 @@
  * - Front: the heads from the front over the full-coat. One lane for each track (N, the flow of the RECORD head), each
  *   lit by its level. The RECORD head is at the left, and the PLAY head is the offset further on. Drag the PLAY head
  *   along the perforations (or turn the mouse wheel over it; double-click: 0) to set the sprocket-to-head offset.
+ * - The magnetic tape viewer lies on the film right after the PLAY head: through its lens each track is a row of
+ *   bars, close where the recorded flux is strong, far apart where it is weak.
  * - Screens: OFFSET in frames + perfs, the milliseconds, FOOTAGE (feet + frames), the stock.
  *
  * The Tap runs the film (Sprockets.WBSps.ca/rust, /api/sprockets {film}). The top screw picks the flow of the RECORD
@@ -193,6 +195,53 @@ function transportSvg(f: Film): string {
   </svg>`;
 }
 
+/** The magnetic tape viewer: its outer radius, the radius of its lens, and the centre of the strip it lies on (y). */
+export const VIEWER_R = 84, LENS_R = 61, VIEWER_Y = TOP - 16 + (FULL_H + 32) / 2;
+/** Gives the centre (x) of the viewer for the PLAY head at `play`: just right of the head, kept on the film. */
+export const viewerX = (play: number) => Math.min(play + 15 + 3 + VIEWER_R, 920 - VIEWER_R - 2);
+
+/**
+ * Gives the magnetic tape viewer lying on the film right after the PLAY head: a chrome ring, a tinted lens, and through
+ * the lens each track as a row of short bars across its lane, close where the flux is strong and far apart where it is
+ * weak (film-trace.ts writes one path a lane, data-film-mag, in film coordinates that slide with the film).
+ *
+ * Why: the user asked for it (user, 2026-12-13: "before the tape bin i would like a tape magnifier... it should display
+ * the intensity of the magnetic illustration intensity as they closely and far spaced lines", "right after the play
+ * head"). The ring and the lens follow the user's drawing of the real viewer (its gradients scaled to VIEWER_R); the
+ * ring carries only "MAGNETIC TAPE VIEWER" (no maker's name or mark). The shadow is a gradient, not a filter, so the
+ * sliding bars never make the browser blur it again.
+ */
+function viewerSvg(n: number, play: number): string {
+  const cx = viewerX(play), cy = VIEWER_Y, s = VIEWER_R / 272, r = (v: number) => (v * s).toFixed(1);
+  const tr = 234 * s;
+  return `<g class="film-viewer" data-film-viewer="${cx}" transform="translate(${cx} ${cy})" aria-hidden="true">
+    <defs>
+      <linearGradient id="film-v-outer" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#e2e5e8"/><stop offset="25%" stop-color="#8a9096"/><stop offset="50%" stop-color="#222528"/><stop offset="75%" stop-color="#aeb4ba"/><stop offset="100%" stop-color="#484d52"/></linearGradient>
+      <radialGradient id="film-v-ring" cx="50%" cy="50%" r="50%"><stop offset="68%" stop-color="#141618"/><stop offset="73%" stop-color="#4a4e52"/><stop offset="82%" stop-color="#1e2022"/><stop offset="93%" stop-color="#2d3135"/><stop offset="98%" stop-color="#d0d4d8"/><stop offset="100%" stop-color="#5a5e62"/></radialGradient>
+      <linearGradient id="film-v-rim" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#111315"/><stop offset="50%" stop-color="#8b9298"/><stop offset="100%" stop-color="#1c1e20"/></linearGradient>
+      <radialGradient id="film-v-tint" cx="45%" cy="45%" r="55%"><stop offset="0%" stop-color="#c98b55" stop-opacity="0.25"/><stop offset="75%" stop-color="#8c5327" stop-opacity="0.35"/><stop offset="100%" stop-color="#3d210d" stop-opacity="0.65"/></radialGradient>
+      <radialGradient id="film-v-shadow"><stop offset="0.86" stop-color="#1a120b" stop-opacity="0.5"/><stop offset="1" stop-color="#1a120b" stop-opacity="0"/></radialGradient>
+      <clipPath id="film-lens"><circle r="${r(198)}"/></clipPath>
+      <path id="film-v-arc" d="M ${(-tr).toFixed(1)} 0 A ${tr.toFixed(1)} ${tr.toFixed(1)} 0 1 1 ${tr.toFixed(1)} 0"/>
+    </defs>
+    <circle cx="4" cy="3" r="${VIEWER_R + 6}" fill="url(#film-v-shadow)"/>
+    <circle r="${VIEWER_R}" fill="url(#film-v-outer)" stroke="#4a4d50" stroke-width="0.6"/>
+    <circle r="${r(265)}" fill="url(#film-v-ring)"/>
+    <circle r="${r(212)}" fill="url(#film-v-rim)"/>
+    <circle r="${r(203)}" fill="#181a1c"/>
+    <g clip-path="url(#film-lens)">
+      <rect x="${-VIEWER_R}" y="${-VIEWER_R}" width="${VIEWER_R * 2}" height="${VIEWER_R * 2}" class="film-v-coat"/>
+      <g transform="translate(${-cx} ${-cy})" data-film-viewer-film><g class="film-mag" data-film-scroll>${Array.from({ length: n }, (_, i) => `<path data-film-mag="${i}" d=""/>`).join('')}</g></g>
+      <circle r="${r(198)}" fill="url(#film-v-tint)"/>
+      <circle r="${r(196)}" fill="none" stroke="#1c1108" stroke-width="2" stroke-opacity="0.5"/>
+      <path d="M ${r(-162)} ${r(-100)} A ${r(185)} ${r(185)} 0 0 1 ${r(148)} ${r(-120)} A ${r(210)} ${r(210)} 0 0 0 ${r(-162)} ${r(-100)} Z" fill="#fff" fill-opacity="0.14"/>
+    </g>
+    <path d="M ${r(-240)} ${r(-115)} A ${r(268)} ${r(268)} 0 0 1 ${r(-92)} ${r(-248)}" fill="none" stroke="#fff" stroke-width="1" stroke-opacity="0.65" stroke-linecap="round"/>
+    <path d="M ${r(223)} ${r(-140)} A ${r(268)} ${r(268)} 0 0 1 ${r(253)} ${r(90)}" fill="none" stroke="#fff" stroke-width="0.8" stroke-opacity="0.45" stroke-linecap="round"/>
+    <text class="film-v-lbl"><textPath href="#film-v-arc" startOffset="50%" text-anchor="middle">MAGNETIC TAPE VIEWER</textPath></text>
+  </g>`;
+}
+
 /** Gives the front view: N lanes on the full-coat, the two heads and the offset between them (viewBox 920 × 190). */
 function frontSvg(f: Film): string {
   const n = Math.max(1, f.tracks), top = TOP, h = FULL_H, lane = LANES_H / n;
@@ -222,6 +271,7 @@ function frontSvg(f: Film): string {
     ${Array.from({ length: Math.min(f.offset_perfs, VIEW_PERFS) + 1 }, (_, i) => `<line x1="${RECORD_X + i * PERF_PX}" y1="${top + h + 18}" x2="${RECORD_X + i * PERF_PX}" y2="${top + h + (i % f.perfs_per_frame ? 22 : 26)}" stroke="#fde68a" stroke-width="1"/>`).join('')}
     ${broken ? `<text x="${play - 6}" y="${top + h + 16}" class="film-lbl" text-anchor="end">// ${f.offset_perfs} PERFS</text>` : ''}
     ${head(RECORD_X, 'record')}${head(play, 'play')}
+    ${viewerSvg(n, play)}
   </svg>`;
 }
 
