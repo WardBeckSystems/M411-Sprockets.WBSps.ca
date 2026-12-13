@@ -42,7 +42,7 @@ pub fn plug() {
     wbs_plugin::path::provide(hop);
     wbs_plugin::params::declare(params());
     // The M411 tracks receive again after the MXL engine is up.
-    std::thread::spawn(|| {
+    wbs_plugin::spawn_named("sprockets-start", || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         crate::start();
     });
