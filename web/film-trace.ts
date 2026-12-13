@@ -40,9 +40,10 @@ export class FilmTrace {
     const n = f.tracks, span = (900 - RECORD_X) / k + 2;
     // Perforations a second. The trace is drawn half a second past the head, for the gaps between answers.
     const speed = Math.max(1, f.film_fps * f.perfs_per_frame), lead = speed * 0.5;
-    // A film that ran back (a new Tap, a restart) starts clean.
+    // A film that ran back (a new Tap, a restart: two seconds or more) starts clean. A smaller step back is the jitter
+    // of the answers, not a run back: the trace stays (user, 2026-12-13: "sometimes it draws sometimes it erases").
     const last = this.flux[0]?.[this.flux[0].length - 1]?.[0];
-    if (this.flux.length !== n || (last != null && perfs < last)) { this.flux = Array.from({ length: n }, () => []); this.splices = []; }
+    if (this.flux.length !== n || (last != null && perfs < last - 2 * speed)) { this.flux = Array.from({ length: n }, () => []); this.splices = []; }
     // RECORD pushed: the stock is cut at the RECORD head, and the take to disk starts there. Released: cut again.
     const roll = on && sprockets.s.state === 'roll';
     if (this.rolled !== null && roll !== this.rolled) this.splices.push([perfs, roll]);

@@ -107,8 +107,12 @@ class SprocketsClient {
     const perfs = this.online && this.s.film
       ? f.perfs_run + Math.max(0, Math.min(1, (now - this.at) / 1000)) * speed
       : this.run.perfs + ((now - this.run.at) / 1000) * speed;
-    this.run = { perfs, at: now };
-    return perfs;
+    // Never a small step back: an answer a little behind the guess between answers held the film (the trace wiped
+    // itself on each such step; user, 2026-12-13: "sometimes it draws sometimes it erases"). Two seconds or more back
+    // is a real run back (a new Tap, a restart), and goes back.
+    const held = perfs < this.run.perfs && perfs > this.run.perfs - 2 * speed ? this.run.perfs : perfs;
+    this.run = { perfs: held, at: now };
+    return held;
   }
 
   /** Gives the samples since midnight now, from the last poll (no Tap: the clock of this computer). */
