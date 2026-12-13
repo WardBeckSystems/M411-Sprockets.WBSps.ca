@@ -133,7 +133,6 @@
 .lb-ask div { display: flex; justify-content: flex-end; gap: 8px; }
 .lb-ask .wbs-key { width: auto; padding: 0 14px; height: 28px; }
 .lb-mod .lb-bin { align-items: center; }
-.lb-mod .lb-bin .dm-name { max-width: none; }
 
 /* HEADS: the RECORD head's tracks over the PLAY head's, micro POD-22 pairs (index.ts) */
 .lb-mod .lb-heads { display: flex; flex-direction: column; gap: 4px; height: 100%; min-height: 0; padding: 4px 6px; box-sizing: border-box; }
