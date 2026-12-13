@@ -10,9 +10,10 @@
  */
 
 import { ShownTimer } from '../../src/modules/visible-loop';
+import { tapBase } from '../../src/core/tap-base';
 
 /** The Tap's address. */
-const DAEMON = 'http://localhost:8467';
+const DAEMON = tapBase();
 /** The sample rate of the machine, in Hz (the Tap's RATE). */
 export const RATE = 48000;
 
