@@ -1,6 +1,6 @@
 {
   "views": [
-    {"view": "sprockets", "minModules": 2, "models": ["SPROCKETS", "M411"]}
+    {"view": "sprockets", "minModules": 2, "models": ["SPROCKETS", "M411"], "goldenText": false}
   ],
   "rust": {"crates": ["wbs-sprockets"]},
   "api": [

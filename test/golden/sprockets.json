@@ -1,0 +1,25 @@
+{
+  "view": "sprockets",
+  "modules": [
+    {
+      "model": "SPROCKETS",
+      "keys": 4,
+      "lit": [],
+      "dm": []
+    },
+    {
+      "model": "SPROCKETS",
+      "keys": 10,
+      "lit": [
+        4
+      ],
+      "dm": []
+    },
+    {
+      "model": "SPROCKETS",
+      "keys": 1,
+      "lit": [],
+      "dm": []
+    }
+  ]
+}
