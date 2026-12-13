@@ -1,26 +1,30 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * The FILM machine (user, 2026-12-04: "a module that is a 35mm sprocket film running over heads … a record head
- * playout that is a single MXL flow in and out for the record buffer and the playback buffer head … so the user can
- * move the sprocket to head offset to make sync … a N TRACK TAP HEAD"; the drawing after the user's transport sketch:
- * supply reel, tension arm, hold-back sprocket, damping roller, the drum with ERASE / RECORD / PLAY, damping roller,
- * main drive sprocket, tension arm, take-up reel). Four modules wide.
+ * The FILM machine: the drawing of the transport and of the heads, its screens, and its paint on each answer.
  *
- *   top      the transport: reels and sprockets turn at the film's speed (35 mm: 18 in/s at 24 fps, 96 perfs a
- *            second; 16 mm: 7.2 in/s, 24), the film's perforations run along its path.
- *   front    the heads from the front over the full-coat: one lane per track (N, the RECORD head's flow), each lit
- *            by its level; the RECORD head at the left, the PLAY head the offset further on. Drag the PLAY head
- *            along the perforations (or turn the wheel over it; double-click: 0) to set the sprocket-to-head offset.
- *   screens  OFFSET in frames + perfs, the milliseconds, FOOTAGE (feet + frames); 35 / 16 mm.
+ * Why: the user asked for it (user, 2026-12-04: "a module that is a 35mm sprocket film running over heads … a record
+ * head playout that is a single MXL flow in and out for the record buffer and the playback buffer head … so the user
+ * can move the sprocket to head offset to make sync … a N TRACK TAP HEAD"). The drawing follows the user's transport
+ * sketch: supply reel, tension arm, hold-back sprocket, damping roller, the drum with ERASE / RECORD / PLAY, damping
+ * roller, main drive sprocket, tension arm, take-up reel. index.ts puts it in a slot seven modules wide. film-trace.ts
+ * paints the trace on it.
  *
- * The TAP runs the film (apps/inserts sprockets.rs, /api/sprockets {film}); the top screw picks the RECORD head's flow,
- * the bottom screw shows the PLAY head's (wbs-sprockets-play).
+ * - Top: the transport. The reels and sprockets turn at the speed of the film (35 mm: 18 in/s at 24 fps, 96 perfs a
+ *   second; 16 mm: 7.2 in/s, 24). The perforations of the film move along its path.
+ * - Front: the heads from the front over the full-coat. One lane for each track (N, the flow of the RECORD head), each
+ *   lit by its level. The RECORD head is at the left, and the PLAY head is the offset further on. Drag the PLAY head
+ *   along the perforations (or turn the mouse wheel over it; double-click: 0) to set the sprocket-to-head offset.
+ * - Screens: OFFSET in frames + perfs, the milliseconds, FOOTAGE (feet + frames), the stock.
+ *
+ * The Tap runs the film (Sprockets.WBSps.ca/rust, /api/sprockets {film}). The top screw picks the flow of the RECORD
+ * head. The bottom screw shows the flow of the PLAY head (wbs-sprockets-play).
  */
 
 import { renderDotMatrix } from '../../src/views/xtm/lib/dot-matrix';
-import { sprockets, type Sprockets } from './sprockets';
+import { type Sprockets } from './sprockets';
 import { putVar } from '../../src/modules/visible-loop';
 
+/** The `film` part of the GET /api/sprockets reply. */
 export interface Film {
   input: string; input_label: string; format: string; stacks: number;
   offset_perfs: number; max_perfs: number; offset_frames: string; offset_ms: number;
@@ -28,33 +32,41 @@ export interface Film {
   in: number[]; out: number[]; out_flow: string; tracks: number;
 }
 
+/** The colours of the red dot-matrix screens (lit, unlit). */
 const DM_ON = '#ff3b2f', DM_OFF = 'rgba(255, 59, 47, 0.08)';
+/** Gives a red dot-matrix screen of `cols` characters, aligned right. */
 const dm = (text: string, cols: number) =>
   `<svg viewBox="-0.8 -0.8 ${(cols * 6.2 - 1.2 + 1.6).toFixed(1)} 7.6" preserveAspectRatio="xMidYMid meet">${renderDotMatrix(text.slice(0, cols).padStart(cols), 0, 0, 1, DM_ON, DM_OFF)}</svg>`;
+/** Escapes text for HTML. */
 const esc = (v: unknown): string => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
-/** The front view: perforations this many px apart; this many perfs between the heads fit before the strip breaks. */
+/** The distance between perforations in the front view, in px. */
 export const PERF_PX = 9;
 /**
- * The motion is shown slowed to at most this many perforations a second (user, 2026-12-07: "pull the animation detail
- * back … the things don't seem to all move and turn"): at the real speed (70 mm at 25 fps is 125 a second) a tooth or a
- * perforation moves about a whole pitch each screen frame, so it looks stood still or running back. Every part runs at
- * the same shown speed, so the film, the wheels it turns and the tracks on it move together and the tracks can be read.
+ * The maximum shown speed of the motion, in perforations a second.
+ *
+ * Why: the user asked for it (user, 2026-12-07: "pull the animation detail back … the things don't seem to all move
+ * and turn"). At the real speed (70 mm at 25 fps is 125 a second), a tooth or a perforation moves about a whole pitch
+ * each screen frame, so it looks stopped or moving back. All parts move at the same shown speed, so the film, the
+ * wheels that it turns and the tracks on it move together, and the user can read the tracks.
  */
 export const SHOWN_PERFS_S = 10;
-/** the shown speed against the real one (≤ 1) */
+/** Gives the shown speed divided by the real speed (≤ 1). */
 export const shownScale = (f: Film) => Math.min(1, SHOWN_PERFS_S / Math.max(1, f.film_fps * f.perfs_per_frame));
-/** The perforations' pitch along the transport's film path (its dashes, 3 + 6). */
+/** The pitch of the perforations along the film path of the transport (its dashes, 3 + 6). */
 const PATH_PITCH = 9;
-/** A wheel's turn in perforations: its circumference where the film touches it over the pitch. */
+/** Gives one turn of a wheel in perforations: its circumference where the film touches it, divided by the pitch. */
 const turn = (r: number) => ((2 * Math.PI * r) / PATH_PITCH).toFixed(2);
+/** The x of the RECORD head in the front view. */
 export const RECORD_X = 150;
+/** The most perforations between the heads that the front view shows before the strip breaks. */
 const VIEW_PERFS = 64;
-/** The full-coat's height in the front view: the tracks over LANES_H, the timecode pilot under them. */
+/** The geometry of the full-coat in the front view: the tracks in LANES_H, the timecode pilot below them. */
 const TOP = 34, FULL_H = 120, LANES_H = 106, TC_Y = TOP + 109, TC_H = 8;
-/** The pilot's pattern repeats every frame of 4 perfs: the LTC sync word, biphase mark (a transition each cell, a
- *  second mid-cell for a 1). */
+/** The period of the pilot pattern: one frame of 4 perfs. The pattern is the LTC sync word in biphase mark (a
+ *  transition each cell, and a second one at mid-cell for a 1). */
 const TC_PERIOD = 4 * PERF_PX;
+/** Gives the path of the timecode pilot along the front view. */
 function pilotPath(): string {
   const bits = '0011111111111101', cell = TC_PERIOD / bits.length;
   let hi = false, d = '';
@@ -68,35 +80,38 @@ function pilotPath(): string {
   }
   return d;
 }
+/** The pilot path, made one time. */
 const PILOT = pilotPath();
 
-/** A sprocket: a toothed wheel (`teeth` of them) that turns (the group with data-film-spin). */
+/** Gives a sprocket: a wheel with `teeth` teeth that turns (the group with data-film-spin). */
 function sprocket(x: number, y: number, r: number, teeth: number, spin: string, brass = true): string {
   const t = Array.from({ length: teeth }, (_, i) => `<rect x="-2" y="${-r - 5}" width="4" height="6" transform="rotate(${(360 / teeth) * i})"/>`).join('');
   return `<g transform="translate(${x} ${y})"><g data-film-spin="${spin}" style="--turn:${turn(r + FILM_HALF)}"><g class="film-teeth">${t}</g>
     <circle r="${r}" fill="url(#film-${brass ? 'brass' : 'steel'})"/><circle r="${r * 0.55}" fill="#1e293b"/>
     <rect x="-1.5" y="${-r * 0.95}" width="3" height="${r * 0.4}" fill="#1e293b"/></g><circle r="${r * 0.18}" fill="#e2e8f0"/></g>`;
 }
-/** The oxide pack on a reel (radius, px). */
+/** The radius of the oxide pack on a reel, in px. */
 const PACK_R = 44;
+/** Gives a reel with its oxide pack and its label. */
 function reel(x: number, y: number, label: string, spin: string): string {
   return `<g transform="translate(${x} ${y})"><circle r="56" fill="#0f172a" stroke="#475569" stroke-width="2"/>
     <g data-film-spin="${spin}" style="--turn:${turn(PACK_R)}"><circle r="${PACK_R}" fill="url(#film-oxide)"/><circle r="17" fill="#0b1120" stroke="#64748b"/>
     ${[0, 120, 240].map((a) => `<rect x="-3" y="-40" width="6" height="18" rx="2" fill="#0b1120" transform="rotate(${a})"/>`).join('')}</g>
     <text y="76" class="film-lbl">${label}</text></g>`;
 }
-/** A roller the film turns the other way (it runs under it): a mark on its face so the turn shows. */
+/** Gives a roller that the film turns the other way (the film goes under it), with a mark on its face so that the turn shows. */
 const roller = (x: number, y: number, label?: string) =>
   `<g transform="translate(${x} ${y})"><g data-film-spin="roller" data-film-ccw style="--turn:${turn(12 + FILM_HALF)}"><circle r="12" fill="url(#film-steel)" stroke="#334155"/><rect x="-1" y="-11" width="2" height="6" fill="#334155"/></g><circle r="3" fill="#1e293b"/>${label ? `<text y="30" class="film-lbl">${label}</text>` : ''}</g>`;
+/** Gives a tension arm with its roller and its label. */
 const arm = (x0: number, y0: number, x1: number, y1: number, label: string) =>
   `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/><circle cx="${x0}" cy="${y0}" r="8" fill="url(#film-steel)"/>${roller(x1, y1)}<text x="${x1}" y="${y1 + 30}" class="film-lbl">${label}</text>`;
 
-/** A wheel the film runs on: centre, the radius of the film's centre line on it, and the way it turns (1 = clockwise). */
+/** A wheel that the film goes on: centre, the radius of the centre line of the film on it, and the direction it turns (1 = clockwise). */
 type Wheel = [x: number, y: number, r: number, cw: 1 | -1];
-/** Half the film's thickness: it sits on a wheel's face, not through it. */
+/** Half the thickness of the film: it sits on the face of a wheel, not through it. */
 const FILM_HALF = 3.5;
-/** The threading: off the top of the supply pack, under the tension roller, over the hold-back, under a damping roller,
- *  over the drum, under a damping roller, over the drive, under the tension roller, onto the top of the take-up pack. */
+/** The threading: from the top of the supply pack, under the tension roller, over the hold-back, under a damping
+ *  roller, over the drum, under a damping roller, over the drive, under the tension roller, onto the top of the take-up pack. */
 const THREADING: Wheel[] = [
   [70, 120, PACK_R, 1],
   [192, 162, 12 + FILM_HALF, -1],
@@ -109,30 +124,30 @@ const THREADING: Wheel[] = [
   [850, 120, PACK_R, 1],
 ];
 
-/** The straight run from wheel a to wheel b: where it leaves a and where it lands on b (tangent to both, turning
- *  each wheel its own way). */
+/** Gives the straight run from wheel a to wheel b: where it leaves a and where it touches b (tangent to both, and
+ *  each wheel turns its own way). */
 function tangent(a: Wheel, b: Wheel): [number, number, number, number] {
   const [x1, y1, r1, c1] = a, [x2, y2, r2, c2] = b;
   const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy);
-  // signed radii: the normal n from each centre to its touch point satisfies n·d = R1 − R2
+  // Signed radii: the normal n from each centre to its touch point satisfies n·d = R1 − R2.
   const R1 = -c1 * r1, R2 = -c2 * r2, k = (R1 - R2) / L, h = Math.sqrt(Math.max(0, 1 - k * k));
   const ux = dx / L, uy = dy / L;
   for (const sgn of [1, -1]) {
     const nx = k * ux - sgn * h * uy, ny = k * uy + sgn * h * ux;
     const t = [x1 + R1 * nx, y1 + R1 * ny, x2 + R2 * nx, y2 + R2 * ny] as [number, number, number, number];
-    // the film leaving a must move the way a turns there (screen y down: clockwise = (−n.y, n.x))
+    // The film that leaves a must move in the direction that a turns there (screen y down: clockwise = (−n.y, n.x)).
     const ox = (t[0] - x1) / r1, oy = (t[1] - y1) / r1;
     if (((t[2] - t[0]) * -oy + (t[3] - t[1]) * ox) * c1 > 0) return t;
   }
   return [x1, y1, x2, y2];
 }
 
-/** The film's path: tangent runs between the wheels, wrapped round each one. */
+/** Gives the path of the film: tangent runs between the wheels, wrapped around each one. */
 function filmPath(): string {
   const f = (v: number) => v.toFixed(1);
   const runs = THREADING.slice(1).map((w, i) => tangent(THREADING[i], w));
-  // wound on: the film comes off the supply pack's edge and goes round the take-up's (user, 2026-12-04: "this needs to
-  // curve under or go onto the spool"), WIND of a turn each, so it is never a loose end in the air
+  // Wound on: the film comes off the edge of the supply pack and goes around the take-up pack (user, 2026-12-04: "this
+  // needs to curve under or go onto the spool"), WIND of a turn each, so it is never a loose end in the air.
   const WIND = (300 / 360) * 2 * Math.PI;
   const onPack = ([x, y, r, cw]: Wheel, px: number, py: number, back: boolean): [number, number] => {
     const a = Math.atan2(py - y, px - x) + (back ? -1 : 1) * cw * WIND;
@@ -152,9 +167,9 @@ function filmPath(): string {
   return d;
 }
 
-/** The transport, after the user's drawing (viewBox 920 × 300). */
+/** Gives the transport, from the user's drawing (viewBox 920 × 300). */
 function transportSvg(f: Film): string {
-  // the film's path: supply → arm → hold-back → damping → drum (over its top) → damping → drive → arm → take-up
+  // The path of the film: supply → arm → hold-back → damping → drum (over its top) → damping → drive → arm → take-up.
   const path = filmPath();
   return `<svg class="film-transport" viewBox="0 0 920 300" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
     <defs>
@@ -178,7 +193,7 @@ function transportSvg(f: Film): string {
   </svg>`;
 }
 
-/** The front view: N lanes over the full-coat, the two heads, the offset between them (viewBox 920 × 190). */
+/** Gives the front view: N lanes on the full-coat, the two heads and the offset between them (viewBox 920 × 190). */
 function frontSvg(f: Film): string {
   const n = Math.max(1, f.tracks), top = TOP, h = FULL_H, lane = LANES_H / n;
   const gapPx = Math.min(f.offset_perfs, VIEW_PERFS) * PERF_PX;
@@ -188,7 +203,7 @@ function frontSvg(f: Film): string {
   const head = (x: number, kind: 'record' | 'play') => `<g class="film-fhead film-fhead-${kind}" transform="translate(${x} 0)"${kind === 'play' ? ' data-film-play' : ''}>
       <rect x="-15" y="${top - 18}" width="30" height="${h + 36}" rx="4" fill="url(#film-head)" stroke="#0b1120"/>
       ${Array.from({ length: n }, (_, i) => {
-        // 70 mm and wider: interleaved odd / even stacks, the gaps staggered (user's 70 mm drawing)
+        // 70 mm and wider: interleaved odd / even stacks, with the gaps staggered (the user's 70 mm drawing).
         const dx = f.stacks > 1 ? (i % 2 ? 5 : -5) : 0;
         return `<rect x="${-9 + dx * 0.6}" y="${(top + i * lane + lane * 0.15).toFixed(1)}" width="18" height="${Math.max(1, lane * 0.7).toFixed(1)}" rx="1" fill="#0f172a" stroke="#475569" stroke-width="0.6"/><rect x="${-0.8 + dx}" y="${(top + i * lane + lane * 0.15).toFixed(1)}" width="1.6" height="${Math.max(1, lane * 0.7).toFixed(1)}" class="film-gap" data-film-${kind}-gap="${i}"/>`;
       }).join('')}
@@ -210,7 +225,7 @@ function frontSvg(f: Film): string {
   </svg>`;
 }
 
-/** The FILM's face (inside its module): the transport, the front view, the screens and the format keys. */
+/** Gives the face of the FILM (in its module): the transport, the front view, the screens and the format keys. */
 export function filmFace(s: Sprockets, online: boolean): string {
   const f = s.film;
   if (!f) return '<div class="film-face"></div>';
@@ -226,30 +241,34 @@ export function filmFace(s: Sprockets, online: boolean): string {
   </div>`;
 }
 
-/** A cigarette burn (user, 2026-12-04: "i want to see cigarette burns in the count down"): the changeover cue punched
- *  in the frame's top right corner, a ring scorched round a clear hole, `x` px right of the RECORD head. */
+/** Gives a cigarette burn (user, 2026-12-04: "i want to see cigarette burns in the count down"): the changeover cue
+ *  punched in the top right corner of the frame, a burnt ring around a clear hole, at `x` px right of the RECORD head. */
 export function burnSvg(x: number, y: number): string {
   return `<g class="film-burn" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="6.5" class="film-burn-scorch"/><circle r="4" class="film-burn-hole"/></g>`;
 }
 
-/** A splice where the stock was chopped (RECORD hit, or let go), this many px right of the RECORD head. */
+/** Gives a splice where the stock was cut (RECORD pushed or released), at `x` px right of the RECORD head. */
 export function spliceSvg(x: number, start: boolean): string {
   const y0 = TOP - 16, y1 = TOP + FULL_H + 16;
   return `<g class="film-splice${start ? ' film-splice-in' : ''}" transform="translate(${x.toFixed(1)} 0)"><rect x="-7" y="${y0}" width="14" height="${y1 - y0}" class="film-splice-tape"/><line x1="-4" y1="${y0}" x2="4" y2="${y1}" class="film-splice-cut"/></g>`;
 }
 
-/** The film's geometry for the trace painter: lanes' tops and height in the front view. */
+/** Gives the geometry of lane `i` for the trace painter: its top and its height in the front view. */
 export function laneOf(tracks: number, i: number): { y: number; h: number } {
   const n = Math.max(1, tracks), h = LANES_H / n;
   return { y: TOP + i * h, h };
 }
 
-/** On each answer from the TAP (not each frame): lanes and head gaps light, the footage counts. The motion (reels,
- *  sprockets, drum, perforations, the pilot) is CSS loops at the film's speed, set here once (user, 2026-12-07: "once it
- *  renders once it should stop animating or commit it to memory as a loop … ultra memory conservative"). */
+/**
+ * Paints the film on each answer from the Tap (not each frame): the lanes and head gaps light, and the footage counts.
+ *
+ * Why: the motion (reels, sprockets, drum, perforations, the pilot) is CSS loops at the speed of the film, set here one
+ * time (user, 2026-12-07: "once it renders once it should stop animating or commit it to memory as a loop … ultra
+ * memory conservative").
+ */
 export function paintFilm(el: HTMLElement, f: Film | undefined, perfs: number, online: boolean): void {
   if (!f) return;
-  // seconds a perforation takes to pass, as shown (SHOWN_PERFS_S): sprockets.css turns every wheel and runs every row from it
+  // The seconds that a perforation takes to pass, as shown (SHOWN_PERFS_S). sprockets.css turns each wheel and moves each row from it.
   putVar(el, '--film-perf', `${(1 / (Math.max(1, f.film_fps * f.perfs_per_frame) * shownScale(f))).toFixed(5)}s`);
   const lit = (db: number | undefined) => online && (db ?? -120) > -60;
   const a = (db: number | undefined) => (online ? Math.max(0, Math.min(1, ((db ?? -120) + 60) / 60)) : 0);
@@ -258,86 +277,9 @@ export function paintFilm(el: HTMLElement, f: Film | undefined, perfs: number, o
   el.querySelectorAll<SVGElement>('[data-film-play-gap]').forEach((r) => r.classList.toggle('lit', lit(f.out[+r.getAttribute('data-film-play-gap')!])));
   el.querySelectorAll<SVGElement>('[data-film-gap="record"]').forEach((r) => r.classList.toggle('lit', lit(Math.max(...f.in, -120))));
   el.querySelectorAll<SVGElement>('[data-film-gap="play"]').forEach((r) => r.classList.toggle('lit', lit(Math.max(...f.out, -120))));
-  // footage from the film as it runs (the TAP's count, run on between polls and without it)
+  // The footage from the film as it moves (the Tap's count, continued between polls and without the Tap).
   const fpf = f.format === '16' ? 40 : f.format === '35' ? 16 : 12.8, fr = perfs / Math.max(1, f.perfs_per_frame);
   const ft = `${Math.floor(fr / fpf)}+${String(Math.floor(fr % fpf)).padStart(2, '0')}`;
   const feet = el.querySelector<HTMLElement>('[data-film-scr="feet"]');
   if (feet && feet.dataset.shown !== ft) { feet.dataset.shown = ft; feet.innerHTML = dm(ft, 8); }
-}
-
-/** The FILM's trace, kept frame to frame: the flux laid at the RECORD head, the splices and the cue burns. */
-export class FilmTrace {
-  /** What the RECORD head laid on the film: per lane, (perforation, level) as the film ran past it. */
-  private flux: Array<Array<[number, number]>> = [];
-  /** Where the stock was chopped (user, 2026-12-04: "WHEN record is hit the stock gets chopped and the recording to
-   *  disk begins"): the perforation at the RECORD head, and whether the take began (or ended) there. */
-  private splices: Array<[number, boolean]> = [];
-  private rolled: boolean | null = null;
-  /** The cue marks before each cut (user, 2026-12-04: "cigarette burns in the count down"), as on a reel's end: the
-   *  motor cue 8 s before, the changeover cue 1 s before, each four frames burnt in the top right corner. The
-   *  perforation each began at the RECORD head. */
-  private burns: number[] = [];
-  spHtml: string | null = null;
-  private lastLeft: number | null = null;
-  /** On each answer: the levels laid on the film at the RECORD head, carried right to the PLAY head (user's
-   *  "Sprocketed Magnetic Film" drawing: blank film left of the RECORD head, the flux right of it). */
-  paint(el: HTMLElement, perfs: number, on: boolean): void {
-    const f = sprockets.s.film;
-    paintFilm(el, f, perfs, on);
-    if (!f) return;
-    // the film as shown (SHOWN_PERFS_S): k px for each real perforation, so the tracks move at the wheels' speed
-    const k = PERF_PX * shownScale(f);
-    const n = f.tracks, span = (900 - RECORD_X) / k + 2;
-    // perforations a second; the trace drawn half a second past the head, for the answers' gaps
-    const speed = Math.max(1, f.film_fps * f.perfs_per_frame), lead = speed * 0.5;
-    // a film that ran back (a new TAP, a restart) starts clean
-    const last = this.flux[0]?.[this.flux[0].length - 1]?.[0];
-    if (this.flux.length !== n || (last != null && perfs < last)) { this.flux = Array.from({ length: n }, () => []); this.splices = []; }
-    // RECORD hit: the stock chopped at the RECORD head, the take to disk from there; let go: chopped again
-    const roll = on && sprockets.s.state === 'roll';
-    if (this.rolled !== null && roll !== this.rolled) this.splices.push([perfs, roll]);
-    this.rolled = roll;
-    this.splices = this.splices.filter(([p]) => perfs - p <= span);
-    // the countdown to the next cut crossing 8 s and 1 s: a cue burnt at the RECORD head
-    const st = sprockets.s, left = st.chunk_s - ((sprockets.sodNow() / 48000) % st.chunk_s);
-    if (on && this.lastLeft !== null) for (const t of [8, 1]) if (this.lastLeft > t && left <= t) this.burns.push(perfs);
-    this.lastLeft = left;
-    this.burns = this.burns.filter((p) => perfs - p <= span + 4 * f.perfs_per_frame);
-    el.classList.toggle('rolling', roll);
-    const sp = el.querySelector('[data-film-splices]');
-    const by = laneOf(n, 0).y + 7;
-    // (written only when there is something new: no splice and no burn on the film, nothing is written)
-    const spHtml = this.splices.map(([p, start]) => spliceSvg(RECORD_X + (perfs - p) * k, start)).join('')
-      // four frames each, a burn in every frame's corner (the frame's last perforation), as far as the film has run
-      + this.burns.flatMap((p) => [0, 1, 2, 3].map((k) => p + (k + 1) * f.perfs_per_frame - 1).filter((q) => q <= perfs)
-        .map((q) => burnSvg(RECORD_X + (perfs - q) * k, by))).join('');
-    if (sp && spHtml !== this.spHtml) { this.spHtml = spHtml; sp.innerHTML = spHtml; }
-    el.querySelectorAll<SVGPathElement>('[data-film-trace]').forEach((p) => {
-      const i = +p.dataset.filmTrace!, run = this.flux[i]!;
-      const db = on ? f.in[i] ?? -120 : -120;
-      const a = Math.max(0, Math.min(1, (db + 60) / 60));
-      if (!run.length || perfs - run[run.length - 1]![0] > 0.25) run.push([perfs, a]);
-      while (run.length && perfs - run[0]![0] > span) run.shift();
-      const { y, h } = laneOf(n, i), mid = y + h / 2, amp = (h / 2) * 0.85;
-      // the flux: an envelope round the lane's centre line, at the RECORD head now, further right the older
-      let up = '', down = '';
-      // the newest level laid on ahead of the head (clipped there) until the next answer draws it
-      const ahead = run.length ? [[perfs + lead, run[run.length - 1]![1]] as [number, number]] : [];
-      const all = run.concat(ahead);
-      for (let j = all.length - 1; j >= 0; j--) {
-        const [pp, v] = all[j]!, x = (RECORD_X + (perfs - pp) * k).toFixed(1);
-        up += `${up ? 'L' : 'M'}${x} ${(mid - v * amp).toFixed(1)}`;
-        down = `L${x} ${(mid + v * amp).toFixed(1)}` + down;
-      }
-      p.setAttribute('d', up ? `${up}${down}Z` : '');
-    });
-    // slid on at the film's speed until the next answer (the compositor's work, no frame loop)
-    const px = speed * k;
-    el.querySelectorAll<SVGGElement>('[data-film-scroll]').forEach((g) => {
-      this.slides.get(g)?.cancel();
-      this.slides.set(g, g.animate([{ transform: 'translateX(0px)' }, { transform: `translateX(${px.toFixed(1)}px)` }], { duration: 1000, easing: 'linear', fill: 'forwards' }));
-    });
-  }
-  /** the slide running on each scrolled group */
-  private slides = new WeakMap<SVGGElement, Animation>();
 }

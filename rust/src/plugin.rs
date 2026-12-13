@@ -1,9 +1,12 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! SPROCKETS plugs in /api/sprockets.
+//! The plugin of SPROCKETS for the Tap host: the /api/sprockets route, the devices, the signal path and the parameters.
+//!
+//! Why a separate file: the host contract (wbs_plugin) is one job, apart from the machine. lib.rs re-exports `plug`.
 
 use wbs_plugin::reply::loads_obj;
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
+/// The SPROCKETS plugin. Why: the host calls it for /api/sprockets and the devices list.
 struct SprocketsPlugin;
 
 impl Plugin for SprocketsPlugin {
@@ -31,20 +34,24 @@ impl Plugin for SprocketsPlugin {
     }
 }
 
-/// Plug the M411 tracks into the host.
+/// Plugs the M411 tracks into the host: the route, the signal path and the parameters. It starts the machine 3 s later.
+///
+/// Why: the Tap host calls it at its start.
 pub fn plug() {
     wbs_plugin::register(&SprocketsPlugin);
     wbs_plugin::path::provide(hop);
     wbs_plugin::params::declare(params());
-    // the M411 tracks receive again once the MXL engine is up
+    // The M411 tracks receive again after the MXL engine is up.
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(3));
         crate::start();
     });
 }
 
-/// The signal path of the SPROCKETS' heads (wbs_plugin::path): each M411 track's input and its settings, then the
-/// record or the play head.
+/// Gives the signal path of the heads of SPROCKETS (wbs_plugin::path): the input and the settings of each M411 track,
+/// then the record head or the play head.
+///
+/// Why: the path view shows what a flow went through.
 fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     use wbs_plugin::path::Hop;
     let play = match flow {
@@ -86,9 +93,10 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     })
 }
 
-/// The SPROCKETS' parameters, for the registry (wbs_plugin::params: IS-07, IS-12, the API card, LOGIC): CAPTURE, the
-/// frame rate, IN and OUT, and the first eight M411 tracks (sprockets/<n>/…; a machine grown past eight keeps the rest
-/// on /api/sprockets).
+/// Gives the parameters of SPROCKETS for the registry: CAPTURE, the frame rate, IN and OUT, and the first eight M411
+/// tracks (sprockets/<n>/…). A machine with more than eight tracks keeps the others on /api/sprockets only.
+///
+/// Why: the registry (wbs_plugin::params) gives them to IS-07, IS-12, the API card and LOGIC.
 pub fn params() -> Vec<wbs_plugin::params::Param> {
     use wbs_plugin::params::Param;
     const M: &str = "sprockets";
@@ -118,7 +126,7 @@ mod tests {
         let tracks = st["tracks"].as_array().map(|a| a.len()).unwrap_or(0);
         for p in super::params() {
             let (_, ptr) = p.get.as_ref().unwrap();
-            // a machine with fewer tracks than eight reads nothing for the rest
+            // A machine with fewer than eight tracks reads nothing for the others.
             let beyond = ptr.strip_prefix("/tracks/").and_then(|r| r.split('/').next()).and_then(|i| i.parse::<usize>().ok()).is_some_and(|i| i >= tracks);
             assert!(beyond || st.pointer(ptr).is_some(), "{} reads nothing at {ptr}", p.path);
             let probe = match &p.kind {

@@ -1,20 +1,28 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * The SPROCKETS engine, run by the Ward-Beck Audio Tap (apps/inserts sprockets.rs, /api/sprockets): eight M411
- * tracks, the time of day as timecode, capture to Broadcast WAVE files cut every ten minutes with one second over.
+ * The client of the SPROCKETS engine in the Ward-Beck Audio Tap (Sprockets.WBSps.ca/rust, /api/sprockets): the M411
+ * tracks, the time of day as timecode, and the capture to Broadcast WAVE files cut each ten minutes with one second of
+ * overlap.
  *
- * Polled five times a second while the tab shows; the timecode between polls runs on from the TAP's last word.
+ * Why a separate file: all modules of the rack read the same state. It polls each 100 ms while the tab shows (one
+ * request at a time). Between polls, the timecode and the film continue from the last answer of the Tap. index.ts,
+ * FILM.ts, film-trace.ts, TRANSPORT.ts and M411.ts use it.
  */
 
 import { ShownTimer } from '../../src/modules/visible-loop';
 
+/** The Tap's address. */
 const DAEMON = 'http://localhost:8467';
+/** The sample rate of the machine, in Hz (the Tap's RATE). */
 export const RATE = 48000;
 
+/** One track in the status (an M411). */
 export interface Track { n: number; flow: string; label: string; ch: number; gain_db: number; lo_db: number; hi_db: number; gap_db: number; scratch: boolean; arm: boolean; dbfs: number; rms: number; inputs: number[] }
 import type { Film } from './FILM';
 
+/** One row of the files list in the status. */
 export interface LbFile { path: string; tc: string; tracks: number; seconds: number; open: boolean }
+/** The GET /api/sprockets reply. */
 export interface Sprockets {
   tracks: Track[];
   capture: boolean; state: 'off' | 'wait' | 'roll';
@@ -22,14 +30,16 @@ export interface Sprockets {
   fps: string; fps_choices: string[];
   tc: string; sod: number; next_cut_s: number; chunk_s: number; overlap_s: number;
   lock: boolean; ntp_offset: string;
-  folder: string; /** where the bin can go (the TAP's choices: now, default, recent, each drive) */ folders?: string[]; free_bytes: number | null; free_hours: number | null;
+  folder: string; /** Where the bin can go (the Tap's choices: now, default, recent, each drive). */ folders?: string[]; free_bytes: number | null; free_hours: number | null;
   files: LbFile[];
   flow: string;
   film?: Film;
   error: string;
 }
 
+/** The number of tracks at the start. */
 export const TRACKS = 8;
+/** Gives the state with no Tap. */
 const blank = (): Sprockets => ({
   tracks: Array.from({ length: TRACKS }, (_, i) => ({ n: i + 1, flow: '', label: '', ch: 0, gain_db: 0, lo_db: 0, hi_db: 0, gap_db: 0, scratch: false, arm: false, dbfs: -120, rms: -120, inputs: [] })),
   capture: false, state: 'off', in: '', out: '', fps: '100', fps_choices: ['24', '25', '29.97', '30', '100'],
@@ -37,14 +47,17 @@ const blank = (): Sprockets => ({
   folder: '', free_bytes: null, free_hours: null, files: [], flow: 'wbs-sprockets', error: '',
   film: FILM0(),
 });
-/** The film with no TAP: eight tracks of 70 mm at 29.97, the stock still running (user, 2026-12-04: "the film stock
- *  to be moving recording or not"). */
+/**
+ * Gives the film with no Tap: eight tracks of 70 mm at 29.97, and the stock still moves.
+ *
+ * Why: the user asked for it (user, 2026-12-04: "the film stock to be moving recording or not").
+ */
 const FILM0 = (): Film => ({
   input: '', input_label: '', format: '70', stacks: 2, offset_perfs: 24, max_perfs: 0, offset_frames: '4+4', offset_ms: 160.2,
   perfs_per_frame: 5, film_fps: 29.97, ips: (22.5 * 29.97) / 24, feet: '0+00', perfs_run: 0, in: [], out: [], out_flow: '', tracks: 8,
 });
 
-/** Samples since midnight → the timecode as the TAP labels it (29.97: drop frame, `;` before the frames). */
+/** Gives the timecode of samples since midnight, as the Tap labels it (29.97: drop frame, `;` before the frames; 100: `.`). */
 export function tcLabel(sod: number, fps: string): string {
   const p = (v: number) => String(v).padStart(2, '0');
   let h: number, m: number, s: number, f: number;
@@ -61,28 +74,33 @@ export function tcLabel(sod: number, fps: string): string {
   return `${p(h % 24)}:${p(m)}:${p(s)}${fps === '29.97' ? ';' : fps === '100' ? '.' : ':'}${p(f)}`;
 }
 
+/** The client: the last state, the poll and the changes. */
 class SprocketsClient {
   s: Sprockets = blank();
   online = false;
-  /** when the last word came (performance.now()), to run the timecode on */
+  /** The time of the last answer (performance.now()), to continue the timecode from it. */
   private at = 0;
   private listeners = new Set<() => void>();
   private shape = '';
-  /** while a view watching shows (lazy: nothing while none does) */
+  /** The poll timer, while a view that watches shows (lazy: nothing while no view shows). */
   private timer = new ShownTimer(100, () => void this.poll());
   private busy = false;
 
+  /** Adds a listener for a change of the shape of the state. */
   onChange(cb: () => void): void { this.listeners.add(cb); }
+  /** Calls the listeners. */
   private emit(): void { this.listeners.forEach((cb) => cb()); }
 
-  /** Poll while el (a view of this) is on screen; more than one view may watch */
+  /** Polls while `el` (a view of this client) is on screen. More than one view can watch. */
   watch(el: Element): void { this.timer.watch(el); }
 
-  /** where the film was last drawn, so it runs on without the TAP */
+  /** Where the film was last drawn, so that it continues without the Tap. */
   private run = { perfs: 0, at: performance.now() };
 
-  /** perforations run now, on from the last poll at the film's speed (the film moves between polls, and always:
-   *  recording or not, the TAP there or not) */
+  /**
+   * Gives the perforations run now: from the last poll, at the speed of the film. The film moves between polls, and
+   * always: with or without a recording, with or without the Tap.
+   */
   perfsNow(): number {
     const f = this.s.film ?? FILM0(), now = performance.now(), speed = f.film_fps * f.perfs_per_frame;
     const perfs = this.online && this.s.film
@@ -92,20 +110,22 @@ class SprocketsClient {
     return perfs;
   }
 
-  /** samples since midnight now, run on from the last poll (no TAP: this computer's clock) */
+  /** Gives the samples since midnight now, from the last poll (no Tap: the clock of this computer). */
   sodNow(): number {
-    if (!this.online) return ((Date.now() / 1000) % 86400) * RATE; // UTC, as the TAP keeps it
+    if (!this.online) return ((Date.now() / 1000) % 86400) * RATE; // UTC, as the Tap keeps it.
     return (this.s.sod + Math.max(0, Math.min(1, (performance.now() - this.at) / 1000)) * RATE) % (86400 * RATE);
   }
 
-  /** counts the TAP's answers (the film is painted again only when this moved) */
+  /** Counts the answers of the Tap (the film is painted again only when this changes). */
   stamp = 0;
+  /** Keeps an answer of the Tap as the state. */
   private take(v: Partial<Sprockets>): void {
     this.s = { ...blank(), ...v };
     this.at = performance.now();
     this.stamp++;
   }
 
+  /** Reads GET /api/sprockets and tells the listeners when the shape changed. */
   private async poll(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
@@ -118,13 +138,13 @@ class SprocketsClient {
     } finally {
       this.busy = false;
     }
-    // redraw when anything but the meters and the clock changed
+    // Draw again when something other than the meters and the clock changed.
     const { tc: _a, sod: _b, next_cut_s: _c, free_bytes: _d, free_hours: _e, film, ...rest } = this.s;
     const shape = JSON.stringify({ ...rest, film: film && [film.input, film.input_label, film.offset_perfs, film.tracks, film.format], tracks: rest.tracks.map(({ dbfs: _x, rms: _y, inputs, ...t }) => ({ ...t, n_in: inputs?.length ?? 0 })), files: rest.files.map((f) => [f.path, f.open]) });
     if (shape !== this.shape) { this.shape = shape; this.emit(); }
   }
 
-  /** Send a change (the body of POST /api/sprockets). Null, or why not. */
+  /** Sends a change (the body of POST /api/sprockets). Gives null, or the reason why not. */
   set(body: Record<string, unknown>): string | null {
     if (!this.online) return 'no TAP';
     const t = body.track as Partial<Track> & { n: number } | undefined;
@@ -138,4 +158,5 @@ class SprocketsClient {
   }
 }
 
+/** The one client of the page. */
 export const sprockets = new SprocketsClient();

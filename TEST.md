@@ -1,36 +1,44 @@
 # Test: SPROCKETS
 
-The mag-film recorder and player: FILM, TRANSPORT, and an M411 per track (MAG WRITER).
+## Automated test
 
-## Automated
-
-From the XTM ([XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca), where this repo is a submodule):
+Run this command in the XTM ([XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca)):
 
 ```sh
 node tools/module-test.mjs Sprockets.WBSps.ca
 ```
 
-It runs what [test/module-test.json](test/module-test.json) lists:
+The command uses [test/module-test.json](test/module-test.json). It checks these items:
 
-- links: every link in this repo's Markdown and HTML resolves, files tracked by git, `#anchors` on their headings
-- rust: `cargo test` of `wbs-sprockets` in the Audio Tap's checkout
-- browser: the XTM built and opened headless, CAPTURE → SPROCKETS pressed: at least 2 modules; SPROCKETS, M411 shown; no part spilling out of a module, no script error
-- api (when the Tap answers on :8467, GET only): `/api/sprockets` answers 200 JSON with the listed keys
+| Check | What it checks |
+|---|---|
+| Links | Each link in the Markdown and HTML of this repo resolves. The files are tracked by git. The `#anchors` are on their headings. |
+| `cargo test -p wbs-sprockets` | The devices (eight M411s, the recorder and the film). The folder choices and the recent folders. Timecode labels and parsing at each rate (drop frame too). The date and the Broadcast WAVE header (bext TimeReference). The SCRATCH filter against the data sheet. The shapes of the EQ trims. The POST changes (tracks, IN, rate, film offset, stock, no feedback). Each parameter reads a value. |
+| The XTM, headless, on CAPTURE → SPROCKETS | At least 2 modules, SPROCKETS and M411 shown, no part outside a module, no script error. |
+| `GET /api/sprockets` (only when the Tap answers on :8467) | The keys `tracks`, `state`, `fps`, `tc`, `folder` |
 
-Exit 0: every part passed or was skipped. A failure says why under the summary table; the screenshot is in the scratch folder.
+Exit 0: each part passed or was skipped. A failure gives the reason under the summary table. The screenshot is in
+the scratch folder. Add `--external` to check the outside links too.
 
-## By hand
+## Test by hand
 
 Start the Audio Tap (`http://localhost:8467`) and open the XTM.
 
-1. Open CAPTURE → SPROCKETS. The film runs round the transport with a timecode pilot, Tap or not.
-2. TRANSPORT shows the time of day as timecode; LOCK is lit while NTP is synchronized. Step the rate 24 / 25 / 29.97 DF / 30.
-3. TRACKS + / −: the stock changes (16 mm for one, 35 mm up to six, 70 mm up to 24).
-4. Drag the PLAY head along the perforations: OFFSET changes; double-click: 0.
-5. On MAG WRITER ARM a track (its screen says ARMED), set GAIN and the EQ trims. ENABLE CAPTURE (first time: RECORD TO a folder): the screen shows the file; the film is spliced at the RECORD head.
-6. A file is cut on each 10-minute mark and overlaps the next by one second. Check the newest files on the TRANSPORT.
+1. Open CAPTURE → SPROCKETS. Make sure that the film moves around the transport with a timecode pilot, with or
+   without the Tap.
+2. Make sure that the TRANSPORT shows the time of day as timecode and that LOCK is lit while NTP is synchronized.
+   Push the rate keys 24 / 25 / 29.97 / 30 / 100.
+3. Push TRACKS + / −. Make sure that the stock changes (16 mm for one, 35 mm up to six, 70 mm up to 24).
+4. Drag the PLAY head along the perforations. Make sure that OFFSET changes. Double-click: 0.
+5. On MAG WRITER, push ARM on a track (its screen shows ARMED) and set GAIN. Push ENABLE CAPTURE (the first time,
+   RECORD TO asks for a folder). Make sure that the screen shows the file and that the film has a splice at the RECORD
+   head.
+6. Make sure that a file is cut on each 10-minute mark and overlaps the next by one second. See the newest files on
+   the TRANSPORT.
+
+Last test by hand: no record in this repository.
 
 ## Links
 
-[.github/workflows/links.yml](.github/workflows/links.yml) checks every Markdown link on each push, pull request and weekly
-(two at a time; a 429 counts as fine). Outside links from here: add `--external` to the command above.
+[.github/workflows/links.yml](.github/workflows/links.yml) checks each Markdown link on each push, each pull request
+and each week (two at a time; a 429 counts as a pass).
