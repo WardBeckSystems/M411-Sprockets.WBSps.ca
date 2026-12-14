@@ -23,6 +23,7 @@
  */
 
 import { installKnobDefs, toT, fromT } from '../../src/modules/insert-rack';
+import { knobDragT, wheelT } from '../../src/modules/knob-drag';
 import { racks } from '../../src/audio/engine/racks';
 import { shownFrames, putText, putVar, drawWhenShown } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
@@ -300,21 +301,10 @@ export class SprocketsView {
       return;
     }
     const k = sprockets.online ? this.knobOf(e) : null;
-    if (!k) return;
-    const y0 = e.clientY, start = toT(GAIN, k.tr.gain_db);
-    let moved = false;
-    const move = (m: PointerEvent) => {
-      if (!moved && Math.abs(y0 - m.clientY) < 3) return;
-      if (!moved) { moved = true; this.dragging = true; k.el.setPointerCapture(e.pointerId); }
-      this.turn(k.el, start + (y0 - m.clientY) / 160);
-    };
-    const up = () => {
-      k.el.removeEventListener('pointermove', move);
-      if (moved) { this.dragging = false; this.render(); }
-    };
-    k.el.addEventListener('pointermove', move);
-    k.el.addEventListener('pointerup', up, { once: true });
-    k.el.addEventListener('pointercancel', up, { once: true });
+    if (!k || e.button > 0) return;
+    // The drag law (src/modules/knob-drag.ts): up / down, 200 px for the sweep; a tap changes nothing.
+    knobDragT(e, k.el, GAIN, toT(GAIN, k.tr.gain_db), (t) => this.turn(k.el, t), (moved) => { this.dragging = false; if (moved) this.render(); });
+    this.dragging = true;
   }
 
   /** Handles the mouse wheel: a knob of a track, or the PLAY head (one perforation a notch). */
@@ -323,7 +313,8 @@ export class SprocketsView {
     const k = sprockets.online ? this.knobOf(e) : null;
     if (!k) return;
     e.preventDefault();
-    this.turn(k.el, toT(GAIN, k.tr.gain_db) + (e.deltaY < 0 ? 0.03 : -0.03));
+    const d = wheelT(e, GAIN);
+    if (d) this.turn(k.el, toT(GAIN, k.tr.gain_db) + d);
   }
 
   /** Paints each frame while the tab shows: the timecode, the lamps, the bars and the countdown. */
