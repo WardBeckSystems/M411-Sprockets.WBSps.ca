@@ -134,6 +134,76 @@ pub(super) fn date_of(now: u64, off: i64) -> String {
 }
 
 
+// ── the pace of the writer ───────────────────────────────────────────────────────────────────────────────────────────
+
+/// What a pass of the writer did with the timecode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Follow {
+    /// On time: the timecode runs on.
+    On,
+    /// The pass came late by this many samples beyond the one second it may catch up (a stalled thread): the backlog
+    /// is dropped and the timecode joins the wall clock again.
+    Late(u64),
+    /// The wall clock jumped by this many samples against the steady clock in one pass (a real step): the timecode follows.
+    Stepped(i64),
+    /// The wall clock and the timecode drifted apart by this many samples, slowly (NTP slewing): the timecode follows.
+    Slewed(i64),
+}
+
+/// The clocks of the writer loop: how many samples each pass makes and at what timecode they start.
+///
+/// Why (#39): a stall of the thread (a busy start-up) used to look like a clock step on every pass until the steady
+/// clock caught up, a second at a time. A stall is now one `Late`; only a jump of the wall clock against the steady
+/// clock over the same pass is a `Stepped`.
+pub(super) struct Pace {
+    /// The steady (monotonic) clock, in samples, accounted for so far.
+    clock: u64,
+    /// The wall timecode, in samples, of the next sample.
+    t: u64,
+    /// The steady and wall readings of the last pass.
+    last: (u64, u64),
+}
+
+impl Pace {
+    /// Starts at steady time `m` and wall time `w` (both in samples).
+    pub(super) fn new(m: u64, w: u64) -> Self {
+        Pace { clock: m, t: w, last: (m, w) }
+    }
+
+    /// One pass at steady time `m` and wall time `w`: the timecode of its first sample, the samples to make (at most
+    /// one second) and what happened. None when no sample is owed yet.
+    pub(super) fn pass(&mut self, m: u64, w: u64) -> Option<(u64, u64, Follow)> {
+        let owed = m.saturating_sub(self.clock);
+        if owed == 0 {
+            return None;
+        }
+        let n = owed.min(R);
+        let behind = owed - n;
+        // The backlog beyond one second is never made: the steady clock is accounted up to now.
+        self.clock = m;
+        let (dm, dw) = (m as i64 - self.last.0 as i64, w as i64 - self.last.1 as i64);
+        self.last = (m, w);
+        let lim = (R / 50) as i64;
+        let step = dw - dm;
+        let drift = w as i64 - (self.t + n) as i64;
+        let follow = if step.abs() > lim {
+            Follow::Stepped(step)
+        } else if behind > 0 {
+            Follow::Late(behind)
+        } else if drift.abs() > lim {
+            Follow::Slewed(drift)
+        } else {
+            Follow::On
+        };
+        if follow != Follow::On {
+            self.t = w.saturating_sub(n);
+        }
+        let start = self.t;
+        self.t += n;
+        Some((start, n, follow))
+    }
+}
+
 #[cfg(windows)]
 extern "C" {
     /// The mktime of the C runtime (UCRT and MSVCRT export it with this name; `mktime` itself is a header inline).
@@ -156,5 +226,53 @@ mod tests {
         }
         assert!(tc_parse("00:01:00:00", "29.97").is_err(), "drop frame skips :00 and :01");
         assert_eq!(tc_label(600 * R, "25"), "00:10:00:00");
+    }
+
+    /// Runs passes each 5 ms (240 samples) from `m`, the wall clock `off` samples ahead; tallies what happened.
+    fn run(p: &mut Pace, m: &mut u64, off: i64, passes: usize, got: &mut Vec<Follow>) {
+        for _ in 0..passes {
+            *m += 240;
+            let w = (*m as i64 + off) as u64;
+            if let Some((start, n, f)) = p.pass(*m, w) {
+                assert_eq!(start + n, w, "the timecode ends the pass on the wall clock");
+                if f != Follow::On { got.push(f); }
+            }
+        }
+    }
+
+    #[test]
+    fn a_stall_is_late_once_not_a_step() {
+        let off = 1_000_000 * R as i64;
+        let mut m = 10 * R;
+        let mut p = Pace::new(m, (m as i64 + off) as u64);
+        let mut got = Vec::new();
+        run(&mut p, &mut m, off, 100, &mut got);
+        m += 3 * R; // the thread stalls 3 s
+        run(&mut p, &mut m, off, 400, &mut got);
+        assert_eq!(got, vec![Follow::Late(3 * R + 240 - R)]);
+    }
+
+    #[test]
+    fn a_wall_step_is_one_step() {
+        let mut m = 10 * R;
+        let mut p = Pace::new(m, m);
+        let mut got = Vec::new();
+        run(&mut p, &mut m, 0, 100, &mut got);
+        run(&mut p, &mut m, (R / 2) as i64, 400, &mut got); // the wall clock jumps 500 ms
+        assert_eq!(got, vec![Follow::Stepped((R / 2) as i64)]);
+    }
+
+    #[test]
+    fn a_slew_is_never_a_step() {
+        let mut m = 10 * R;
+        let mut p = Pace::new(m, m);
+        let mut got = Vec::new();
+        // 500 ppm fast for 100 s: 50 ms apart in all, never more than 20 ms in one pass.
+        for _ in 0..20_000 {
+            m += 240;
+            let w = m + (m - 10 * R) / 2000;
+            if let Some((_, _, f)) = p.pass(m, w) { if f != Follow::On { got.push(f); } }
+        }
+        assert!(!got.is_empty() && got.iter().all(|f| matches!(f, Follow::Slewed(_))), "{got:?}");
     }
 }

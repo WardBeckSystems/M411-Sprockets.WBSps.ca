@@ -6,7 +6,7 @@
 
 use super::bwf::{bwf_header, Cmd};
 use super::dsp::{Biquad, Scratch, Shape};
-use super::timecode::{date_of, gmtoff, local_off, tc_label, wall, RECORD_FPS};
+use super::timecode::{date_of, gmtoff, local_off, tc_label, wall, Follow, Pace, RECORD_FPS};
 use super::{lock, state, FileInfo, Mode, Sprockets, CHUNK, DAY, FILM_CH, FILM_FLOW, FILM_RING_S, FLOW, GAP_DB, MAX_CATCH, OVERLAP, R, RATE, TRACKS};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -152,8 +152,10 @@ pub(super) fn worker(tx: Sender<Cmd>) {
     let mut ins: Vec<In> = (0..TRACKS).map(|_| In::default()).collect();
     let mut filt: Vec<Scratch> = vec![Scratch::new(); TRACKS];
     let mut eq: Vec<[Biquad; 3]> = vec![[Biquad::default(); 3]; TRACKS];
-    let mut clock = Instant::now();
+    let epoch = Instant::now();
+    let steady = || (epoch.elapsed().as_nanos() * R as u128 / 1_000_000_000) as u64;
     let mut t = wall();
+    let mut pace = Pace::new(steady(), t);
     let mut tries = Instant::now() - Duration::from_secs(10);
     let mut asked = Instant::now() - Duration::from_secs(60);
     let mut off = gmtoff((t / R) as i64);
@@ -215,17 +217,15 @@ pub(super) fn worker(tx: Sender<Cmd>) {
             g.synced = synced;
             g.ntp_offset = offset;
         }
-        let n = ((clock.elapsed().as_secs_f64() * RATE as f64) as usize).min(RATE as usize);
-        if n == 0 {
-            continue;
-        }
-        clock += Duration::from_secs_f64(n as f64 / RATE as f64);
-        // The clock follows the time of this machine (NTP). A step of more than 20 ms is accepted as it comes.
-        let w = wall();
-        let drift = w as i64 - (t + n as u64) as i64;
-        if drift.abs() > (R / 50) as i64 {
-            wbs_log::warn("sprockets", &format!("clock stepped {:+.1} ms: timecode follows", drift as f64 * 1000.0 / R as f64));
-            t = w - n as u64;
+        // The samples owed (at most one second), and the timecode they start at (#39: a stall is not a clock step).
+        let Some((t0, n, follow)) = pace.pass(steady(), wall()) else { continue };
+        t = t0;
+        let n = n as usize;
+        match follow {
+            Follow::On => {}
+            Follow::Late(s) => wbs_log::info("sprockets", &format!("late by {:.0} ms: timecode follows", s as f64 * 1000.0 / R as f64)),
+            Follow::Slewed(s) => wbs_log::info("sprockets", &format!("clock drifted {:+.1} ms: timecode follows", s as f64 * 1000.0 / R as f64)),
+            Follow::Stepped(s) => wbs_log::warn("sprockets", &format!("clock stepped {:+.1} ms: timecode follows", s as f64 * 1000.0 / R as f64)),
         }
 
         let mut g = lock(state());
