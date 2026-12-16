@@ -21,7 +21,7 @@ mark of the day and continues one second past it: consecutive files overlap by e
 disarm a track during a capture also cuts a file.
 
 The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) does the work (`rust/`, `GET` /
-`POST /api/sprockets`). Rest the pointer on a control to see its API call. The rack polls and draws only while it is
+`POST /api/sprockets`). Rest the pointer on a control to see its API call. The bucket polls and draws only while it is
 on screen.
 
 ## API
