@@ -2,13 +2,13 @@
   "view": "sprockets",
   "modules": [
     {
-      "model": "SPROCKETS",
+      "model": "M411",
       "keys": 4,
       "lit": [],
       "dm": []
     },
     {
-      "model": "SPROCKETS",
+      "model": "M411",
       "keys": 10,
       "lit": [
         4
@@ -16,7 +16,7 @@
       "dm": []
     },
     {
-      "model": "SPROCKETS",
+      "model": "M411",
       "keys": 1,
       "lit": [],
       "dm": []
