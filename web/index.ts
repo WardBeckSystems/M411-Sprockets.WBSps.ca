@@ -80,15 +80,19 @@ export class SprocketsView {
     return `<div class="lb-band ${cls}" data-lb-band="${key}">${Array.from({ length: n }, (_, c) => `<i class="${sel(c) ? 'lb-sel' : ''}" data-lb-c="${c + 1}" title="${esc(title(c))}"><b></b></i>`).join('')}</div>`;
   }
 
-  /** Gives one module slot: the top screw picks its input (the meters of its channels beside it), the bottom screw shows its output. */
-  private slot(mod: string, model: string, does: string, face: string, io: { in?: string; out: string; inBand?: string; outBand: string }, units = 1): string {
+  /**
+   * Gives one module slot: the top screw picks its input (the meters of its channels beside it), the bottom screw shows its output.
+   * Every face carries the number M411 (one number for each repo; `does`, at its foot, tells them apart: XTM #167). `label`
+   * is its aria-label: the IS-07 tallies and the API card are named from it, so it keeps its old words.
+   */
+  private slot(mod: string, label: string, does: string, face: string, io: { in?: string; out: string; inBand?: string; outBand: string }, units = 1): string {
     const dim = sprockets.online ? '' : ' ir-idle';
     const screw = (k: 'in' | 'out', title: string) => `<button type="button" class="wbs-screw lb-screw lb-screw-${k}" data-lb-sel="${k}" data-lb-mod="${mod}" aria-haspopup="menu" aria-expanded="${this.menu?.mod === mod && this.menu.k === k}" title="${esc(title)}"></button>`;
     const menu = this.menu?.mod === mod ? this.menuHtml(mod, this.menu.k) : '';
     // The slot of a wide module is as wide as its modules (css/components/insert-rack.css makes each slot one module wide).
     return `<div class="ir-slot lb-slot" data-rack-units="${units}"${units > 1 ? ` style="width:${175 * units}px;min-width:${175 * units}px"` : ''}>
-      <section class="wbs-mod ir-mod lb-mod" data-lb="${mod}"${units > 1 ? ` style="--rack-units:${units}"` : ''} aria-label="${esc(`${model} ${does}`)}">
-        <div class="wbs-mod-top"><span>WBS</span>${io.in !== undefined ? screw('in', io.in) : '<i class="wbs-screw"></i>'}<span>${esc(model)}</span></div>
+      <section class="wbs-mod ir-mod lb-mod" data-lb="${mod}"${units > 1 ? ` style="--rack-units:${units}"` : ''} aria-label="${esc(label)}">
+        <div class="wbs-mod-top"><span>WBS</span>${io.in !== undefined ? screw('in', io.in) : '<i class="wbs-screw"></i>'}<span>M411</span></div>
         ${io.inBand ?? ''}
         <div class="wbs-mod-does">${esc(does)}</div>
         <div class="wbs-mod-grp ir-panel-grp${dim}">${face}</div>
@@ -136,7 +140,7 @@ export class SprocketsView {
     const tracks = s.tracks.map((t) => {
       const { face, inTitle } = m411Face(t, on, openFile);
       const nIn = t.inputs?.length ?? 0;
-      return this.slot(`TRK${t.n}`, 'M411', `Recorder · TRK ${t.n}`, face,
+      return this.slot(`TRK${t.n}`, `M411 Recorder · TRK ${t.n}`, `Recorder · TRK ${t.n}`, face,
         {
           in: inTitle,
           inBand: this.band('lb-band-in', `in${t.n}`, nIn, (c) => !t.ch || t.ch === c + 1, (c) => `CH ${c + 1}${t.ch === c + 1 ? ' (recorded)' : !t.ch ? ' (in the sum)' : ''}: click to record it`),
@@ -145,20 +149,20 @@ export class SprocketsView {
         });
     }).join('');
     const face = transportFace(s, on);
-    const transport = this.slot('TRANSPORT', 'SPROCKETS', 'Timecode · Capture', face, {
+    const transport = this.slot('TRANSPORT', 'SPROCKETS Timecode · Capture', 'Timecode · Capture', face, {
       out: 'OUTPUT: the files, into the BIN (click to see)',
       outBand: this.band('lb-band-out', 'out', s.tracks.length, (c) => !!s.tracks[c]?.arm, (c) => `TRK ${c + 1}${s.tracks[c]?.arm ? ' (armed)' : ''}`),
     }, 2);
     // The machine (user, 2026-12-04: "this is the tab"): the film, its heads, the tracks. Seven modules wide.
     const f = s.film;
-    const film = this.slot('FILM', 'SPROCKETS', 'Recorder · Player', filmFace(s, on), {
+    const film = this.slot('FILM', 'SPROCKETS Recorder · Player', 'SPROCKETS Recorder · Player', filmFace(s, on), {
       in: `INPUT: ${f?.input ? `${f.input_label || f.input}, channel n to track n` : 'each M411 its own'} (click to choose one flow for all)`,
       out: `OUTPUT: the PLAY head, ${f?.out_flow ?? 'wbs-sprockets-play'} (${s.tracks.length} channels)`,
       outBand: '',
     }, 7);
     // The meters of the heads are on their own module beside the transport, one row each (user, 2026-12-06: "the
     // output meters of the sprockets should be on a module beside the sprocket driver transport … double row").
-    const heads = this.slot('HEADS', 'SPROCKETS', 'Record · Play', `<div class="lb-heads">
+    const heads = this.slot('HEADS', 'SPROCKETS Record · Play', 'Record · Play', `<div class="lb-heads">
         <b>RECORD</b><div class="lb-heads-row" data-lb-heads="rec" title="each track at the RECORD head"></div>
         <b>PLAY</b><div class="lb-heads-row" data-lb-heads="play" title="each track at the PLAY head: ${esc(f?.out_flow ?? 'wbs-sprockets-play')}"></div></div>`, { outBand: '', out: `OUTPUT: the PLAY head, ${f?.out_flow ?? 'wbs-sprockets-play'}` }); // Seven wide (user, 2026-12-04: "one more module wide"; 2026-12-05: "make the tape heads 2 more module wide").
     // Two tabs (user, 2026-12-04: "this should be 8 wide second page … Mag Writer"): the machine and its transport,

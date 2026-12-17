@@ -14,7 +14,7 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 |---|---|
 | Links | Each link in the Markdown and HTML of this repo resolves. The files are tracked by git. The `#anchors` are on their headings. |
 | `cargo test -p wbs-sprockets` | The devices (eight M411s, the recorder and the film). The folder choices and the recent folders. Timecode labels and parsing at each rate (drop frame too). The date and the Broadcast WAVE header (bext TimeReference). The SCRATCH filter against the data sheet. The shapes of the EQ trims. The POST changes (tracks, IN, rate, film offset, stock, no feedback). Each parameter reads a value. |
-| The XTM, headless, on CAPTURE → SPROCKETS | At least 2 modules, SPROCKETS and M411 shown, no part outside a module, no script error. |
+| The XTM, headless, on CAPTURE → SPROCKETS | At least 2 modules, M411 shown, no part outside a module, no script error. |
 | `GET /api/sprockets` (only when the Tap answers on :8467) | The keys `tracks`, `state`, `fps`, `tc`, `folder` |
 
 Exit 0: each part passed or was skipped. A failure gives the reason under the summary table. The screenshot is in

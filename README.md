@@ -5,7 +5,12 @@ Sprockets.WBSps.ca holds SPROCKETS, the recorder and player of the Ward-Beck XTM
 - It is a sprocketed magnetic-film machine (full-coat, sepmag) with an M411 transcription amplifier for each track,
   a RECORD head and a PLAY head.
 - It captures to Broadcast WAVE files that are locked to timecode and cut each ten minutes.
-- It has two tabs: SPROCKETS (FILM, TRANSPORT and HEADS), then MAG WRITER (the M411s).
+- It has two tabs: SPROCKETS (FILM, TRANSPORT and HEADS), then MAG WRITER (the M411 tracks).
+- Each face shows the model number M411. The name at its foot tells them apart.
+
+Purpose on a job: record up to 64 tracks by the clock, and read them back a set number of film frames later.
+
+## Controls
 
 | Module | What it does |
 |---|---|
