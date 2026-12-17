@@ -107,7 +107,7 @@ on screen.
 | M411 | out | `wbs-sprockets-play` | – | – |
 | M411 | out | `wbs-sprockets` | – | – |
 
-Control by a protocol: each line of [Parameters](#parameters) has the same path in NMOS IS-12, NMOS IS-07 (a tally), Ember+ and SMPTE ST 2138. By RPC, `sprockets/1/gain` is `GetSprockets1Gain` and `SetSprockets1Gain`.
+Control by a protocol: each line of [Parameters](#parameters) has the same path in NMOS IS-12, NMOS IS-07 (a tally), Ember+ and SMPTE ST 2138. By RPC, `sprockets/1/gain` is `GetSprockets1Gain` and `SetSprockets1Gain`; by OSC, the address `/sprockets/1/gain`.
 <!-- /made:io -->
 
 ## API
