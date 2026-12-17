@@ -7,7 +7,7 @@
       "view": "sprockets",
       "archive": "M411",
       "from": null,
-      "core": { "repo": "WardBeckSystems/Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
+      "core": { "repo": "WardBeckSystems/M411-Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
       "engine": { "plugin": "sprockets", "device": "m411-*" },
       "io": { "in": "audio", "out": "audio" },
       "guide": [
@@ -26,7 +26,7 @@
       "view": "sprockets",
       "archive": null,
       "from": "M411",
-      "core": { "repo": "WardBeckSystems/Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
+      "core": { "repo": "WardBeckSystems/M411-Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
       "engine": { "plugin": "sprockets", "device": "film" },
       "io": { "in": "audio", "out": "audio" },
       "guide": [
@@ -45,7 +45,7 @@
       "view": "sprockets",
       "archive": null,
       "from": "M411",
-      "core": { "repo": "WardBeckSystems/Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
+      "core": { "repo": "WardBeckSystems/M411-Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
       "engine": { "plugin": "sprockets", "device": "recorder" },
       "io": { "in": "audio", "out": "audio" },
       "guide": [
@@ -65,7 +65,7 @@
       "view": "sprockets",
       "archive": null,
       "from": "M411",
-      "core": { "repo": "WardBeckSystems/Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
+      "core": { "repo": "WardBeckSystems/M411-Sprockets.WBSps.ca", "path": "rust/src", "crate": "wbs-sprockets" },
       "engine": { "plugin": "sprockets", "device": "film" },
       "io": { "in": "audio", "out": "audio" },
       "guide": [

@@ -3,10 +3,10 @@
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|
-| **M411 Transcription Preamplifier** | ONE TRACK OF THE RECORDER | [#sprockets-2](https://xtm.wbsps.ca/#sprockets-2) | [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
-| **M411 SPROCKETS Film** | THE FILM: RECORD HEAD, THEN PLAY HEAD | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
-| **M411 SPROCKETS Transport** | TIMECODE, AND CAPTURE TO WAVE FILES | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
-| **M411 SPROCKETS Heads** | THE LEVELS AT THE TWO HEADS | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
+| **M411 Transcription Preamplifier** | ONE TRACK OF THE RECORDER | [#sprockets-2](https://xtm.wbsps.ca/#sprockets-2) | [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.ca/tree/main/rust/src) |
+| **M411 SPROCKETS Film** | THE FILM: RECORD HEAD, THEN PLAY HEAD | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.ca/tree/main/rust/src) |
+| **M411 SPROCKETS Transport** | TIMECODE, AND CAPTURE TO WAVE FILES | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.ca/tree/main/rust/src) |
+| **M411 SPROCKETS Heads** | THE LEVELS AT THE TWO HEADS | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.ca/tree/main/rust/src) |
 <!-- /made:top -->
 
 Sprockets.WBSps.ca holds SPROCKETS, the recorder and player of the Ward-Beck XTM.
@@ -180,7 +180,7 @@ All of them, with their values now: `GET /api/params`.
 <!-- made:hooks -->
 ### DSP and engine
 
-Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src)
+Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.ca/tree/main/rust/src)
 
 | Public item | What it does |
 |---|---|
