@@ -1,5 +1,14 @@
 # SPROCKETS: the recorder and player
 
+<!-- made:top -->
+| Module | What it does | Live module | Archive document | Core code |
+|---|---|---|---|---|
+| **M411 Transcription Preamplifier** | ONE TRACK OF THE RECORDER | [#sprockets-2](https://xtm.wbsps.ca/#sprockets-2) | [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
+| **M411 SPROCKETS Film** | THE FILM: RECORD HEAD, THEN PLAY HEAD | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
+| **M411 SPROCKETS Transport** | TIMECODE, AND CAPTURE TO WAVE FILES | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
+| **M411 SPROCKETS Heads** | THE LEVELS AT THE TWO HEADS | [#sprockets](https://xtm.wbsps.ca/#sprockets) | new; from [M411](https://github.com/WardBeckSystems/MODULES.AMPLIFIERS.M411-Transcription-Preamplifier) | [wbs-sprockets](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src) |
+<!-- /made:top -->
+
 Sprockets.WBSps.ca holds SPROCKETS, the recorder and player of the Ward-Beck XTM.
 
 - It is a sprocketed magnetic-film machine (full-coat, sepmag) with an M411 transcription amplifier for each track,
@@ -9,6 +18,66 @@ Sprockets.WBSps.ca holds SPROCKETS, the recorder and player of the Ward-Beck XTM
 - Each face shows the model number M411. The name at its foot tells them apart.
 
 Purpose on a job: record up to 64 tracks by the clock, and read them back a set number of film frames later.
+
+## Front
+
+<!-- made:front -->
+<img src="docs/front.png" alt="The front of the M411 Transcription Preamplifier" height="420">
+<img src="docs/front-m411-sprockets-recorder-player.png" alt="The front of the M411 SPROCKETS Film" width="560">
+<img src="docs/front-m411-timecode-capture.png" alt="The front of the M411 SPROCKETS Transport" height="420">
+<img src="docs/front-m411-record-play.png" alt="The front of the M411 SPROCKETS Heads" height="420">
+<!-- /made:front -->
+
+## In its bucket
+
+<!-- made:bucket -->
+<img src="docs/bucket.png" alt="The whole bucket: SPROCKETS in the XTM" width="100%">
+<!-- /made:bucket -->
+
+## Its board
+
+<!-- made:board -->
+Hold the model number M411 for 0.6 s: the board opens.
+
+<img src="docs/pcb.png" alt="The board: IN, GUIDE, CIRCUIT, SETTINGS, OUT" width="100%">
+<!-- /made:board -->
+
+## How to use
+
+<!-- made:use -->
+Open the XTM at [#sprockets-2](https://xtm.wbsps.ca/#sprockets-2) and [#sprockets](https://xtm.wbsps.ca/#sprockets). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
+
+**M411 Transcription Preamplifier**
+
+1. PUSH the top screw to pick the input.
+2. PUSH ARM. The recorder takes this track.
+3. TURN GAIN to set the level.
+4. PUSH SCRATCH to cut disc noise.
+5. WATCH the VU move with the sound.
+
+**M411 SPROCKETS Film**
+
+1. PUSH the top screw to pick one input.
+2. PUSH + at TRACKS for more tracks.
+3. HOLD the PLAY head and drag it.
+4. WATCH OFFSET: the delay in film frames.
+5. WATCH the film carry the sound to PLAY.
+
+**M411 SPROCKETS Transport**
+
+1. WATCH LOCK. Green: the clock is right.
+2. PICK the folder at BIN.
+3. PUSH IN to mark a start, if needed.
+4. PUSH OUT to mark the stop, if needed.
+5. PUSH ENABLE CAPTURE. Armed tracks go to files.
+6. WATCH the new file come up below.
+
+**M411 SPROCKETS Heads**
+
+1. WATCH RECORD: the level going onto the film.
+2. PUSH the bottom screw to see the output.
+3. WATCH PLAY follow RECORD as the film arrives.
+<!-- /made:use -->
 
 ## Controls
 
@@ -29,7 +98,52 @@ The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap
 `POST /api/sprockets`). Rest the pointer on a control to see its API call. The bucket polls and draws only while it is
 on screen.
 
+## Ins and outs
+
+<!-- made:io -->
+| Module |  | Flow | Channels | Rate |
+|---|---|---|---|---|
+| M411 | in | the audio that you pick on the face | – | – |
+| M411 | out | `wbs-sprockets-play` | – | – |
+| M411 | out | `wbs-sprockets` | – | – |
+
+Control by a protocol: each line of [Parameters](#parameters) has the same path in NMOS IS-12, NMOS IS-07 (a tally), Ember+ and SMPTE ST 2138. By RPC, `sprockets/1/gain` is `GetSprockets1Gain` and `SetSprockets1Gain`.
+<!-- /made:io -->
+
 ## API
+
+<!-- made:api -->
+The Tap answers on `http://localhost:8467`. The answers below are from a Tap with no settings, cut where "…" stands. Send a body with `curl -s localhost:8467/<route> -d '<body>'`.
+
+**`GET /api/sprockets`**: all: tracks, transport, timecode, NTP lock, files, meters, free disk
+
+```json
+{
+  "tracks": [{ "n": 1, "flow": "", "label": "", "ch": 0, "gain_db": 0, "…": "8 more keys" }, "… 7 more"],
+  "capture": false,
+  "state": "off",
+  "in": "",
+  "out": "",
+  "fps": "100",
+  "fps_choices": ["24", "25", "… 3 more"],
+  "tc": "15:21:19.60",
+  "sod": 2653421174,
+  "next_cut_s": 520.4,
+  "chunk_s": 600,
+  "overlap_s": 1,
+  "lock": false,
+  "ntp_offset": "",
+  "…": "8 more keys"
+}
+```
+
+**`POST /api/sprockets`**. The answer is the new state, as `GET` gives it.
+
+```jsonc
+{"fps":"24"}
+{"capture":false}
+```
+<!-- /made:api -->
 
 ```
 GET  /api/sprockets   {tracks: [{n, flow, label, ch, gain_db, lo_db, hi_db, gap_db, scratch, arm, dbfs, rms, inputs}],
@@ -43,6 +157,162 @@ POST /api/sprockets   {track: {n, flow?, ch?: 0 (mono sum) | 1…, gain_db?: -20
 - The Tap keeps the settings in `sprockets.json` beside its log. A restart never switches capture on.
 - The parameters `sprockets/…` (CAPTURE, FPS, IN, OUT and the first eight M411 tracks) go to IS-07, IS-12, the API
   card and LOGIC.
+
+## Parameters
+
+<!-- made:params -->
+| Path | Label | Kind | Range | Unit | Step |  |
+|---|---|---|---|---|---|---|
+| `sprockets/capture` | SPROCKETS · CAPTURE | bool | true, false | – | – | get, set |
+| `sprockets/fps` | SPROCKETS · FPS | enum | 24, 25, 29.97, 30, 100 | – | – | get, set |
+| `sprockets/in` | SPROCKETS · IN | text | – | – | – | get, set |
+| `sprockets/out` | SPROCKETS · OUT | text | – | – | – | get, set |
+| `sprockets/<n>/gain`, n = 1 … 8 | M411 TRACK 1 · GAIN | number | −20 … 20 | dB | 0.5 | get, set |
+| `sprockets/<n>/arm`, n = 1 … 8 | M411 TRACK 1 · ARM | bool | true, false | – | – | get, set |
+| `sprockets/<n>/scratch`, n = 1 … 8 | M411 TRACK 1 · SCRATCH | bool | true, false | – | – | get, set |
+| `sprockets/<n>/input`, n = 1 … 8 | M411 TRACK 1 · INPUT | text | – | – | – | get, set |
+
+All of them, with their values now: `GET /api/params`.
+<!-- /made:params -->
+
+## Hooks and handles
+
+<!-- made:hooks -->
+### DSP and engine
+
+Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/Sprockets.WBSps.ca/tree/main/rust/src)
+
+| Public item | What it does |
+|---|---|
+| `fn bwf_header(tracks: &[String], sod: u64, date: &str, tc: &str, fps: &str) -> (Vec<u8>, u64)` | Gives the header of a file: RIFF/WAVE, bext (602 bytes + coding history), fmt (PCM, or EXTENSIBLE above two channels), iXML, then the header of the data chunk. |
+| `fn plug()` | Plugs the M411 tracks into the host: the route, the signal path and the parameters. |
+| `fn tc_label(sod: u64, fps: &str) -> String` | Gives the timecode label of samples since midnight (29.97: drop frame, `;` before the frames; 100: `.`). |
+| `fn tc_parse(s: &str, fps: &str) -> Result<u64, String>` | Reads "HH:MM:SS:FF" (with `:`, `;`, `.` or `,` between) and gives the samples since midnight at the start of that frame. |
+| `const RECORD_FPS: &str = "100"` | The timecode rate of all recordings: TC UTC 100, at all rates that the TRANSPORT shows. |
+| `const RATE: u32 = 48000` | The sample rate of the machine, in Hz. |
+| `const TRACKS: usize = 8` | The number of tracks at the start. |
+| `const MAX_TRACKS: usize = 64` | The maximum number of tracks. |
+| `const CHUNK: u64 = 600 * R` | The length of a file: ten minutes of the day … |
+| `const OVERLAP: u64 = R` | … plus exactly one second into the next file. |
+| `const FPS: [&str; 5] = ["24", "25", "29.97", "30", "100"]` | The timecode rates. |
+| `const FLOW: &str = "wbs-sprockets"` | The MXL flow of the record head (the tracks after GAIN, the EQ and SCRATCH). |
+| `const TRIM_DB: f64 = 6.0` | The range of the LO and HI EQ trims, ± dB. |
+| `const GAP_DB: f64 = 5.5` | The maximum GAP EQ: 0 … +5.5 dB. |
+| `const FILM_FLOW: &str = "wbs-sprockets-play"` | The MXL flow of the PLAY head. |
+| `const FILM_CH: usize = 8` | The number of tracks on the heads with nothing on them. |
+| `fn status() -> Value` | Gives the status of the machine (GET /api/sprockets). |
+| `fn devices() -> Vec<wbs_plugin::Device>` | Gives the devices of SPROCKETS (GET /api/plugins): one M411 for each track, the recorder (the transport and the flow of the record head) and the film (the flow … |
+| `fn post(d: &Map<String, Value>) -> Result<Value, String>` | Applies one POST /api/sprockets. |
+| `fn start()` | Starts the machine: it restores the settings, then starts the writer thread and the audio thread. |
+
+### Face
+
+<details>
+<summary>32 exports</summary>
+
+| Export | File | What it is |
+|---|---|---|
+| `const PERF_PX` | [web/FILM.ts](web/FILM.ts) | The distance between perforations in the front view, in px. |
+| `const SHOWN_PERFS_S` | [web/FILM.ts](web/FILM.ts) | The maximum shown speed of the motion, in perforations a second. |
+| `const shownScale` | [web/FILM.ts](web/FILM.ts) | Gives the shown speed divided by the real speed (≤ 1). |
+| `const RECORD_X` | [web/FILM.ts](web/FILM.ts) | The x of the RECORD head in the front view. |
+| `const VIEWER_R` | [web/FILM.ts](web/FILM.ts) | The magnetic tape viewer: its outer radius, the radius of its lens, and the centre of the strip it lies on (y). |
+| `const viewerX` | [web/FILM.ts](web/FILM.ts) | Gives the centre (x) of the viewer for the PLAY head at `play`: just right of the head, kept on the film. |
+| `filmFace(s, online)` | [web/FILM.ts](web/FILM.ts) | Gives the face of the FILM (in its module): the transport, the front view, the screens and the format keys. |
+| `burnSvg(x, y)` | [web/FILM.ts](web/FILM.ts) | Gives a cigarette burn: the changeover cue punched in the top right corner of the frame, a burnt ring around a clear hole, at `x` px right of the RECORD head. |
+| `spliceSvg(x, start)` | [web/FILM.ts](web/FILM.ts) | Gives a splice where the stock was cut (RECORD pushed or released), at `x` px right of the RECORD head. |
+| `laneOf(tracks, i)` | [web/FILM.ts](web/FILM.ts) | Gives the geometry of lane `i` for the trace painter: its top and its height in the front view. |
+| `paintFilm(el, f, perfs, online)` | [web/FILM.ts](web/FILM.ts) | Paints the film on each answer from the Tap (not each frame): the lanes and head gaps light, and the footage counts. |
+| `const tapes` | [web/M411.ts](web/M411.ts) | The masking tape at the foot of each dubber: the user writes, colours or draws on it (the XTM's src/modules/masking-tape.ts). |
+| `const fileClock` | [web/M411.ts](web/M411.ts) | Gives the name of a file for an eight-character screen: its clock, HH-MM-SS (the date is its folder). |
+| `const GAIN` | [web/M411.ts](web/M411.ts) | The GAIN knob of the M411: −20 … +20 dB in 0.5 dB steps. |
+| `m411Face(t, on, openFile)` | [web/M411.ts](web/M411.ts) | Gives the face of an M411 and the title of its input (the screen, the panel, the square VU and its tape). |
+| `const FPS` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | The timecode rates. |
+| `transportFace(s, on)` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | Gives the face of the TRANSPORT: its panel, with the timecode, the IN / OUT fields, the next cut and the newest files over it. |
+| `const OTHER` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | The last choice of the BIN picker: type a folder. |
+| `askFolder(now, go, ask)` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | Shows RECORD TO and calls `go` with the folder. |
+| `class FilmTrace` | [web/film-trace.ts](web/film-trace.ts) | The trace of the FILM. |
+| `class SprocketsView` | [web/index.ts](web/index.ts) | The SPROCKETS bucket: FILM, TRANSPORT and HEADS on the SPROCKETS tab, the M411s on MAG WRITER. |
+| `const esc` | [web/kit.ts](web/kit.ts) | Escapes text for HTML. |
+| `flowList(flows, on, attr)` | [web/kit.ts](web/kit.ts) | Gives the flow menu: ROUTER (the router's outputs), then FLOWS (all other flows). |
+| `const dB` | [web/kit.ts](web/kit.ts) | Gives a dB value with its sign (− for negative), with one decimal below 10. |
+| `const base` | [web/kit.ts](web/kit.ts) | Gives the last part of a path. |
+| `const mmss` | [web/kit.ts](web/kit.ts) | Gives seconds as MM:SS. |
+| `const dotMatrix` | [web/kit.ts](web/kit.ts) | Gives a red dot-matrix screen of `cols` characters. |
+| `const keyRow` | [web/kit.ts](web/kit.ts) | Gives a key, its legend and its lamp, across the panel (like the rows of the COMS). |
+| `const RATE` | [web/sprockets.ts](web/sprockets.ts) | The sample rate of the machine, in Hz (the Tap's RATE). |
+| `const TRACKS` | [web/sprockets.ts](web/sprockets.ts) | The number of tracks at the start. |
+| `tcLabel(sod, fps)` | [web/sprockets.ts](web/sprockets.ts) | Gives the timecode of samples since midnight, as the Tap labels it (29.97: drop frame, `;` before the frames; 100: `.`). |
+| `const sprockets` | [web/sprockets.ts](web/sprockets.ts) | The one client of the page. |
+
+</details>
+
+`data-*` handles (the code looks for them): `data-ask`, `data-film-gap`, `data-film-lane`, `data-film-mag`, `data-film-play`, `data-film-play-gap`, `data-film-record-gap`, `data-film-scr`, `data-film-scroll`, `data-film-splices`, `data-film-trace`, `data-film-tracks`, `data-film-viewer`, `data-film-viewer-film`, `data-ir-key`, `data-ir-lamp`, `data-ir-mod`, `data-ir-val`, `data-lb`, `data-lb-band`, `data-lb-bin`, `data-lb-burn`, `data-lb-c`, `data-lb-ch`, `data-lb-cut`, `data-lb-flow`, `data-lb-free`, `data-lb-heads`, `data-lb-mod`, `data-lb-pick-ch`, `data-lb-pick-flow`, `data-lb-pick-input`, `data-lb-sel`, `data-lb-tc`, `data-lb-tcin`, `data-lb-vu`, `data-mtape`, `data-rack-page-names`, `data-shown`.
+
+`data-*` marks (the face writes them; the XTM's shell or CSS reads them): `data-film-ccw`, `data-film-perfrow`, `data-film-perfs`, `data-film-spin`, `data-film-tc`, `data-rack-break`, `data-rack-units`.
+<!-- /made:hooks -->
+
+## Build with it
+
+<!-- made:build -->
+The crate `wbs-sprockets` is a member of the workspace of the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap), where this repo is `modules/Sprockets.WBSps.ca`. It builds there, not alone. Another crate of the workspace uses it with:
+
+```toml
+[dependencies]
+wbs-sprockets = { path = "../../Sprockets.WBSps.ca/rust" }
+```
+
+The example [rust/examples/use_it.rs](rust/examples/use_it.rs):
+
+```rust
+//! The header of a two-track Broadcast WAVE that starts at 10:00:00.00. No Tap is needed.
+use wbs_sprockets::{bwf_header, tc_label, tc_parse, RATE, RECORD_FPS};
+
+fn main() {
+    let start = tc_parse("10:00:00:00", RECORD_FPS).unwrap(); // samples since midnight
+    assert_eq!(start, 10 * 3600 * u64::from(RATE));
+    let tc = tc_label(start, RECORD_FPS);
+    let tracks = ["LEFT".to_string(), "RIGHT".to_string()];
+    let (header, data_size_at) = bwf_header(&tracks, start, "2026-01-31", &tc, RECORD_FPS);
+    assert_eq!(&header[..4], b"RIFF");
+    println!("{tc}: {} bytes of header, the data size goes at byte {data_size_at}", header.len());
+}
+```
+
+Build and test:
+
+```sh
+git clone --recurse-submodules https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap && cd Ward-Beck-Audio-Tap
+cargo test -p wbs-sprockets
+cargo run -p wbs-sprockets --example use_it
+
+# the face, in the XTM
+git clone --recurse-submodules https://github.com/WardBeckSystems/XTM.WBSps.ca && cd XTM.WBSps.ca
+npm install && npx vite
+```
+<!-- /made:build -->
+
+## Reuse it
+
+<!-- made:reuse -->
+- **As a Tap plugin**: `wbs-sprockets` plugs into the Audio Tap. Put it in the dependencies of `host/`; the host finds its `plug()`. Leave it out, and the Tap runs without it.
+- **As a face**: the XTM mounts this repo as `Sprockets.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/app.ts`):
+
+  ```ts
+  mountLazy(sprocketsStageEl, () => import('../Sprockets.WBSps.ca/web'), (m, el) => new m.SprocketsView(el).build());
+  ```
+- **Licence**: Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Keep the notices. Ward-Beck Systems is a trademark; the licence does not cover the name.
+<!-- /made:reuse -->
+
+## Test
+
+<!-- made:test -->
+The tests and the procedure by hand: [TEST.md](TEST.md). From the XTM's folder:
+
+```sh
+node tools/module-test.mjs Sprockets.WBSps.ca
+```
+<!-- /made:test -->
 
 ## Files
 
