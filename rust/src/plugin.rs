@@ -141,4 +141,24 @@ mod tests {
             p.body(&probe).unwrap_or_else(|e| panic!("{e}"));
         }
     }
+
+    /// Track 1 given a flow joins the record head's path; given none it leaves it. Why: the SDP contract
+    /// (host/tests/sdp_paths.rs): the path follows what is added to the machine and what is taken from it.
+    #[test]
+    fn the_path_follows_what_is_added_and_taken() {
+        use wbs_plugin::path::Input;
+        let post = |v: serde_json::Value| crate::post(v.as_object().unwrap()).unwrap();
+        let f = Input::Flow("wbs-path-test-sprockets".into());
+        assert!(super::hop("wbs-not-sprockets").is_none());
+        post(serde_json::json!({"track": {"n": 1, "flow": ""}}));
+        assert!(!super::hop(crate::FLOW).unwrap().inputs.contains(&f));
+        post(serde_json::json!({"track": {"n": 1, "flow": "wbs-path-test-sprockets", "gain_db": 3}}));
+        let h = super::hop(crate::FLOW).unwrap();
+        assert!(h.inputs.contains(&f), "a track added: its flow feeds the record head");
+        assert!(h.steps.iter().any(|s| s.contains("M411 track 1 ")), "{:?}", h.steps);
+        post(serde_json::json!({"track": {"n": 1, "flow": ""}}));
+        let h = super::hop(crate::FLOW).unwrap();
+        assert!(!h.inputs.contains(&f), "the track taken: its flow is gone");
+        assert!(!h.steps.iter().any(|s| s.contains("M411 track 1 ")), "{:?}", h.steps);
+    }
 }
