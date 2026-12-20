@@ -34,10 +34,16 @@ impl Plugin for SprocketsPlugin {
     }
 }
 
+/// The application, as it declares itself (wbs_plugin::shape): its name, model, domain and the MXL flows it makes.
+///
+/// Why: the SDP and the NMOS senders tag each flow with its app, its domain and the domain's shape.
+pub static APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "SPROCKETS", model: "M411", domain: wbs_plugin::shape::Domain::Playout, flows: &["wbs-sprockets"] };
+
 /// Plugs the M411 tracks into the host: the route, the signal path and the parameters. It starts the machine 3 s later.
 ///
 /// Why: the Tap host calls it at its start.
 pub fn plug() {
+    wbs_plugin::shape::declare(&APP);
     wbs_plugin::register(&SprocketsPlugin);
     wbs_plugin::path::provide(hop);
     wbs_plugin::params::declare(params());
@@ -160,5 +166,12 @@ mod tests {
         let h = super::hop(crate::FLOW).unwrap();
         assert!(!h.inputs.contains(&f), "the track taken: its flow is gone");
         assert!(!h.steps.iter().any(|s| s.contains("M411 track 1 ")), "{:?}", h.steps);
+    }
+
+    #[test]
+    fn declares_itself() {
+        wbs_plugin::shape::declare(&super::APP);
+        let a = wbs_plugin::shape::app_of("wbs-sprockets-play").expect("wbs-sprockets-play has its app");
+        assert_eq!((a.name, a.domain), ("SPROCKETS", wbs_plugin::shape::Domain::Playout));
     }
 }
