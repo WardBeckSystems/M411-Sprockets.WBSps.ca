@@ -1,113 +1,115 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The timecode and the clock of SPROCKETS: timecode labels, timecode parsing, the UTC clock from MXL, the local
+//! The timecode and the clock of SPROCKETS: timecode labels, timecode parsing, the UTC (Coordinated Universal Time)
+//! clock from MXL (Media eXchange Layer), the local
 //! zone offset and the date.
 //!
 //! Why a separate file: timecode is one job that has its own tests. lib.rs (status, POST), engine.rs (cuts, file
-//! names) and store.rs (IN and OUT in sprockets.json) use it. lib.rs re-exports `tc_label`, `tc_parse` and `RECORD_FPS`.
+//! names) and store.rs (IN and OUT in sprockets.json) use it. lib.rs re-exports `timecode_label`,
+//! `timecode_parse` and `RECORD_FRAME_RATE`.
 
-use super::R;
+use super::RATE_SAMPLES;
 
 // ── timecode ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Gives the whole frames a second of a rate (29.97 counts 30).
-fn nominal(fps: &str) -> u64 {
-    match fps { "24" => 24, "25" => 25, "100" => 100, _ => 30 }
+fn nominal(frame_rate: &str) -> u64 {
+    match frame_rate { "24" => 24, "25" => 25, "100" => 100, _ => 30 }
 }
 /// Tells if the rate uses drop frame (29.97 only).
-fn drop_frame(fps: &str) -> bool {
-    fps == "29.97"
+fn drop_frame(frame_rate: &str) -> bool {
+    frame_rate == "29.97"
 }
 
 /// Gives the timecode label of samples since midnight (29.97: drop frame, `;` before the frames; 100: `.`).
 ///
 /// Why: the TRANSPORT, IN, OUT and the files show timecode.
-pub fn tc_label(sod: u64, fps: &str) -> String {
-    let n = nominal(fps);
-    let (h, m, s, f) = if drop_frame(fps) {
-        let mut fr = sod * 30000 / (1001 * R);
-        let (d, md) = (fr / 17982, fr % 17982);
-        fr += 18 * d + if md < 2 { 0 } else { 2 * ((md - 2) / 1798) };
-        (fr / 108000, (fr / 1800) % 60, (fr / 30) % 60, fr % 30)
+pub fn timecode_label(samples_of_day: u64, frame_rate: &str) -> String {
+    let nominal_rate = nominal(frame_rate);
+    let (hours, minutes, seconds, frames) = if drop_frame(frame_rate) {
+        let mut frame_count = samples_of_day * 30000 / (1001 * RATE_SAMPLES);
+        let (ten_minute_blocks, frames_into_block) = (frame_count / 17982, frame_count % 17982);
+        frame_count += 18 * ten_minute_blocks + if frames_into_block < 2 { 0 } else { 2 * ((frames_into_block - 2) / 1798) };
+        (frame_count / 108000, (frame_count / 1800) % 60, (frame_count / 30) % 60, frame_count % 30)
     } else {
-        let fr = sod * n / R;
-        (fr / (3600 * n), (fr / (60 * n)) % 60, (fr / n) % 60, fr % n)
+        let frame_count = samples_of_day * nominal_rate / RATE_SAMPLES;
+        (frame_count / (3600 * nominal_rate), (frame_count / (60 * nominal_rate)) % 60, (frame_count / nominal_rate) % 60, frame_count % nominal_rate)
     };
-    format!("{:02}:{:02}:{:02}{}{:02}", h % 24, m, s, if drop_frame(fps) { ';' } else if n >= 100 { '.' } else { ':' }, f)
+    format!("{:02}:{:02}:{:02}{}{:02}", hours % 24, minutes, seconds, if drop_frame(frame_rate) { ';' } else if nominal_rate >= 100 { '.' } else { ':' }, frames)
 }
 
 /// Reads "HH:MM:SS:FF" (with `:`, `;`, `.` or `,` between) and gives the samples since midnight at the start of that frame.
 ///
 /// Why: IN and OUT come as text from the face and from sprockets.json.
-pub fn tc_parse(s: &str, fps: &str) -> Result<u64, String> {
-    let p: Vec<u64> = s.split([':', ';', '.', ',']).map(|x| x.trim().parse::<u64>()).collect::<Result<_, _>>().map_err(|_| format!("'{s}' is not HH:MM:SS:FF"))?;
-    let [h, m, sec, f] = match p.as_slice() {
-        [h, m, sec] => [*h, *m, *sec, 0],
-        [h, m, sec, f] => [*h, *m, *sec, *f],
-        _ => return Err(format!("'{s}' is not HH:MM:SS:FF")),
+pub fn timecode_parse(text: &str, frame_rate: &str) -> Result<u64, String> {
+    let parts: Vec<u64> = text.split([':', ';', '.', ',']).map(|part| part.trim().parse::<u64>()).collect::<Result<_, _>>().map_err(|_| format!("'{text}' is not HH:MM:SS:FF"))?;
+    let [hours, minutes, seconds, frames] = match parts.as_slice() {
+        [hours, minutes, seconds] => [*hours, *minutes, *seconds, 0],
+        [hours, minutes, seconds, frames] => [*hours, *minutes, *seconds, *frames],
+        _ => return Err(format!("'{text}' is not HH:MM:SS:FF")),
     };
-    let n = nominal(fps);
-    if h > 23 || m > 59 || sec > 59 || f >= n {
-        return Err(format!("'{s}' is not a time of day at {fps} fps"));
+    let nominal_rate = nominal(frame_rate);
+    if hours > 23 || minutes > 59 || seconds > 59 || frames >= nominal_rate {
+        return Err(format!("'{text}' is not a time of day at {frame_rate} fps"));
     }
-    if drop_frame(fps) {
-        if sec == 0 && f < 2 && m % 10 != 0 {
-            return Err(format!("{s}: drop frame skips frames 00 and 01 of that minute"));
+    if drop_frame(frame_rate) {
+        if seconds == 0 && frames < 2 && minutes % 10 != 0 {
+            return Err(format!("{text}: drop frame skips frames 00 and 01 of that minute"));
         }
-        let tm = 60 * h + m;
-        let fr = 108000 * h + 1800 * m + 30 * sec + f - 2 * (tm - tm / 10);
+        let total_minutes = 60 * hours + minutes;
+        let frame_count = 108000 * hours + 1800 * minutes + 30 * seconds + frames - 2 * (total_minutes - total_minutes / 10);
         // The first sample of the frame (rounded up: the label of that sample is this frame).
-        Ok((fr * 1001 * R).div_ceil(30000))
+        Ok((frame_count * 1001 * RATE_SAMPLES).div_ceil(30000))
     } else {
-        Ok(((3600 * h + 60 * m + sec) * n + f) * R / n)
+        Ok(((3600 * hours + 60 * minutes + seconds) * nominal_rate + frames) * RATE_SAMPLES / nominal_rate)
     }
 }
 
 // ── the clock ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// Gives the UTC samples since the Unix epoch, from the MXL clock (TAI − 37 s).
+/// Gives the UTC samples since the Unix epoch, from the MXL clock (TAI (International Atomic Time) − 37 seconds).
 ///
 /// Why: each flow is indexed by this clock, so the recorded timecode and the heads of the flows count the same
 /// seconds (user, 2026-12-06: "MXL should go towards this").
 pub(super) fn wall() -> u64 {
-    let ns = wbs_mxl::current_tai_ns() as u128 - (wbs_mxl::TAI_OFFSET_SEC * 1e9) as u128;
-    (ns * R as u128 / 1_000_000_000) as u64
+    let nanoseconds = wbs_mxl::current_tai_ns() as u128 - (wbs_mxl::TAI_OFFSET_SEC * 1e9) as u128;
+    (nanoseconds * RATE_SAMPLES as u128 / 1_000_000_000) as u64
 }
 
 /// Gives the zone offset of the timecode: always 0.
 ///
 /// Why: the timecode is UTC (user, 2026-12-06: "a TC for UTC"). The day starts at UTC midnight.
-pub(super) fn gmtoff(_unix_s: i64) -> i64 {
+pub(super) fn timecode_zone_offset(_unix_seconds: i64) -> i64 {
     0
 }
 
 /// Gives the seconds east of UTC on this machine at `unix_s` (daylight time included).
 ///
 /// Why: only the file names and the day folders use it (user, 2026-12-06: "as much machine time as possible").
-pub(super) fn local_off(unix_s: i64) -> i64 {
+pub(super) fn local_zone_offset(unix_seconds: i64) -> i64 {
     #[cfg(unix)]
     unsafe {
-        let t = unix_s as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        if !libc::localtime_r(&t, &mut tm).is_null() {
+        let time = unix_seconds as libc::time_t;
+        let mut broken_down_time: libc::tm = std::mem::zeroed();
+        if !libc::localtime_r(&time, &mut broken_down_time).is_null() {
             #[allow(clippy::unnecessary_cast)] // c_long is i32 on some targets.
-            return tm.tm_gmtoff as i64;
+            return broken_down_time.tm_gmtoff as i64;
         }
     }
     #[cfg(windows)]
-    // SAFETY: gmtime_s / mktime read `t` and write only into `tm`.
+    // SAFETY: gmtime_s / mktime read `time` and write only into `broken_down_time`.
     unsafe {
-        let t = unix_s as libc::time_t;
+        let time = unix_seconds as libc::time_t;
         // Read the UTC fields back as local time: the difference is the offset of the zone (mktime applies daylight saving).
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::gmtime_s(&mut tm, &t) == 0 {
-            tm.tm_isdst = -1;
-            let back = _mktime64(&mut tm);
+        let mut broken_down_time: libc::tm = std::mem::zeroed();
+        if libc::gmtime_s(&mut broken_down_time, &time) == 0 {
+            broken_down_time.tm_isdst = -1;
+            let back = _mktime64(&mut broken_down_time);
             if back != -1 {
-                return (t - back) as i64;
+                return (time - back) as i64;
             }
         }
     }
-    let _ = unix_s;
+    let _ = unix_seconds;
     0
 }
 
@@ -115,22 +117,22 @@ pub(super) fn local_off(unix_s: i64) -> i64 {
 ///
 /// Why: the user asked for it (user, 2026-12-06: "everything recorded should be using this time code. the rest are
 /// just there for convenience").
-pub const RECORD_FPS: &str = "100";
+pub const RECORD_FRAME_RATE: &str = "100";
 
-/// Gives the date (YYYY-MM-DD) of samples since the Unix epoch, moved by `off` seconds. Why: the day folder and the file name.
-pub(super) fn date_of(now: u64, off: i64) -> String {
-    let days = ((now / R) as i64 + off).div_euclid(86400);
+/// Gives the date (YYYY-MM-DD) of samples since the Unix epoch, moved by `offset_seconds` seconds. Why: the day folder and the file name.
+pub(super) fn date_of(now: u64, offset_seconds: i64) -> String {
+    let days = ((now / RATE_SAMPLES) as i64 + offset_seconds).div_euclid(86400);
     // Civil date from days (Howard Hinnant).
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02}")
+    let shifted_days = days + 719468;
+    let era = shifted_days.div_euclid(146097);
+    let day_of_era = shifted_days - era * 146097;
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
+    let year = year_of_era + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 
@@ -146,7 +148,7 @@ pub(super) enum Follow {
     Late(u64),
     /// The wall clock jumped by this many samples against the steady clock in one pass (a real step): the timecode follows.
     Stepped(i64),
-    /// The wall clock and the timecode drifted apart by this many samples, slowly (NTP slewing): the timecode follows.
+    /// The wall clock and the timecode drifted apart by this many samples, slowly (NTP (Network Time Protocol) slewing): the timecode follows.
     Slewed(i64),
 }
 
@@ -159,48 +161,48 @@ pub(super) struct Pace {
     /// The steady (monotonic) clock, in samples, accounted for so far.
     clock: u64,
     /// The wall timecode, in samples, of the next sample.
-    t: u64,
+    timecode: u64,
     /// The steady and wall readings of the last pass.
     last: (u64, u64),
 }
 
 impl Pace {
-    /// Starts at steady time `m` and wall time `w` (both in samples).
-    pub(super) fn new(m: u64, w: u64) -> Self {
-        Pace { clock: m, t: w, last: (m, w) }
+    /// Starts at steady time `steady` and wall time `wall` (both in samples).
+    pub(super) fn new(steady: u64, wall: u64) -> Self {
+        Pace { clock: steady, timecode: wall, last: (steady, wall) }
     }
 
-    /// One pass at steady time `m` and wall time `w`: the timecode of its first sample, the samples to make (at most
+    /// One pass at steady time `steady` and wall time `wall`: the timecode of its first sample, the samples to make (at most
     /// one second) and what happened. None when no sample is owed yet.
-    pub(super) fn pass(&mut self, m: u64, w: u64) -> Option<(u64, u64, Follow)> {
-        let owed = m.saturating_sub(self.clock);
+    pub(super) fn pass(&mut self, steady: u64, wall: u64) -> Option<(u64, u64, Follow)> {
+        let owed = steady.saturating_sub(self.clock);
         if owed == 0 {
             return None;
         }
-        let n = owed.min(R);
-        let behind = owed - n;
+        let sample_count = owed.min(RATE_SAMPLES);
+        let behind = owed - sample_count;
         // The backlog beyond one second is never made: the steady clock is accounted up to now.
-        self.clock = m;
-        let (dm, dw) = (m as i64 - self.last.0 as i64, w as i64 - self.last.1 as i64);
-        self.last = (m, w);
-        let lim = (R / 50) as i64;
-        let step = dw - dm;
-        let drift = w as i64 - (self.t + n) as i64;
-        let follow = if step.abs() > lim {
+        self.clock = steady;
+        let (steady_step, wall_step) = (steady as i64 - self.last.0 as i64, wall as i64 - self.last.1 as i64);
+        self.last = (steady, wall);
+        let limit = (RATE_SAMPLES / 50) as i64;
+        let step = wall_step - steady_step;
+        let drift = wall as i64 - (self.timecode + sample_count) as i64;
+        let follow = if step.abs() > limit {
             Follow::Stepped(step)
         } else if behind > 0 {
             Follow::Late(behind)
-        } else if drift.abs() > lim {
+        } else if drift.abs() > limit {
             Follow::Slewed(drift)
         } else {
             Follow::On
         };
         if follow != Follow::On {
-            self.t = w.saturating_sub(n);
+            self.timecode = wall.saturating_sub(sample_count);
         }
-        let start = self.t;
-        self.t += n;
-        Some((start, n, follow))
+        let start = self.timecode;
+        self.timecode += sample_count;
+        Some((start, sample_count, follow))
     }
 }
 
@@ -213,66 +215,66 @@ extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::FPS;
+    use super::super::FRAME_RATES;
 
     #[test]
     fn timecode_round_trips() {
-        for fps in FPS {
-            for tc in ["00:00:00:00", "01:02:03:04", "10:10:00:00", "23:59:59:20"] {
-                let tc = if fps == "29.97" { tc.replacen(':', ";", 3).replacen(';', ":", 2) } else if fps == "100" { tc.replacen(':', ".", 3).replacen('.', ":", 2) } else { tc.to_string() };
-                let s = tc_parse(&tc, fps).unwrap();
-                assert_eq!(tc_label(s, fps), tc, "{fps} fps");
+        for frame_rate in FRAME_RATES {
+            for timecode in ["00:00:00:00", "01:02:03:04", "10:10:00:00", "23:59:59:20"] {
+                let timecode = if frame_rate == "29.97" { timecode.replacen(':', ";", 3).replacen(';', ":", 2) } else if frame_rate == "100" { timecode.replacen(':', ".", 3).replacen('.', ":", 2) } else { timecode.to_string() };
+                let samples = timecode_parse(&timecode, frame_rate).unwrap();
+                assert_eq!(timecode_label(samples, frame_rate), timecode, "{frame_rate} fps");
             }
         }
-        assert!(tc_parse("00:01:00:00", "29.97").is_err(), "drop frame skips :00 and :01");
-        assert_eq!(tc_label(600 * R, "25"), "00:10:00:00");
+        assert!(timecode_parse("00:01:00:00", "29.97").is_err(), "drop frame skips :00 and :01");
+        assert_eq!(timecode_label(600 * RATE_SAMPLES, "25"), "00:10:00:00");
     }
 
-    /// Runs passes each 5 ms (240 samples) from `m`, the wall clock `off` samples ahead; tallies what happened.
-    fn run(p: &mut Pace, m: &mut u64, off: i64, passes: usize, got: &mut Vec<Follow>) {
+    /// Runs passes each 5 milliseconds (240 samples) from `steady`, the wall clock `wall_ahead` samples ahead; tallies what happened.
+    fn run(pace: &mut Pace, steady: &mut u64, wall_ahead: i64, passes: usize, got: &mut Vec<Follow>) {
         for _ in 0..passes {
-            *m += 240;
-            let w = (*m as i64 + off) as u64;
-            if let Some((start, n, f)) = p.pass(*m, w) {
-                assert_eq!(start + n, w, "the timecode ends the pass on the wall clock");
-                if f != Follow::On { got.push(f); }
+            *steady += 240;
+            let wall = (*steady as i64 + wall_ahead) as u64;
+            if let Some((start, sample_count, follow)) = pace.pass(*steady, wall) {
+                assert_eq!(start + sample_count, wall, "the timecode ends the pass on the wall clock");
+                if follow != Follow::On { got.push(follow); }
             }
         }
     }
 
     #[test]
     fn a_stall_is_late_once_not_a_step() {
-        let off = 1_000_000 * R as i64;
-        let mut m = 10 * R;
-        let mut p = Pace::new(m, (m as i64 + off) as u64);
+        let wall_ahead = 1_000_000 * RATE_SAMPLES as i64;
+        let mut steady = 10 * RATE_SAMPLES;
+        let mut pace = Pace::new(steady, (steady as i64 + wall_ahead) as u64);
         let mut got = Vec::new();
-        run(&mut p, &mut m, off, 100, &mut got);
-        m += 3 * R; // the thread stalls 3 s
-        run(&mut p, &mut m, off, 400, &mut got);
-        assert_eq!(got, vec![Follow::Late(3 * R + 240 - R)]);
+        run(&mut pace, &mut steady, wall_ahead, 100, &mut got);
+        steady += 3 * RATE_SAMPLES; // the thread stalls 3 seconds
+        run(&mut pace, &mut steady, wall_ahead, 400, &mut got);
+        assert_eq!(got, vec![Follow::Late(3 * RATE_SAMPLES + 240 - RATE_SAMPLES)]);
     }
 
     #[test]
     fn a_wall_step_is_one_step() {
-        let mut m = 10 * R;
-        let mut p = Pace::new(m, m);
+        let mut steady = 10 * RATE_SAMPLES;
+        let mut pace = Pace::new(steady, steady);
         let mut got = Vec::new();
-        run(&mut p, &mut m, 0, 100, &mut got);
-        run(&mut p, &mut m, (R / 2) as i64, 400, &mut got); // the wall clock jumps 500 ms
-        assert_eq!(got, vec![Follow::Stepped((R / 2) as i64)]);
+        run(&mut pace, &mut steady, 0, 100, &mut got);
+        run(&mut pace, &mut steady, (RATE_SAMPLES / 2) as i64, 400, &mut got); // the wall clock jumps 500 milliseconds
+        assert_eq!(got, vec![Follow::Stepped((RATE_SAMPLES / 2) as i64)]);
     }
 
     #[test]
     fn a_slew_is_never_a_step() {
-        let mut m = 10 * R;
-        let mut p = Pace::new(m, m);
+        let mut steady = 10 * RATE_SAMPLES;
+        let mut pace = Pace::new(steady, steady);
         let mut got = Vec::new();
-        // 500 ppm fast for 100 s: 50 ms apart in all, never more than 20 ms in one pass.
+        // 500 parts per million fast for 100 seconds: 50 milliseconds apart in all, never more than 20 milliseconds in one pass.
         for _ in 0..20_000 {
-            m += 240;
-            let w = m + (m - 10 * R) / 2000;
-            if let Some((_, _, f)) = p.pass(m, w) { if f != Follow::On { got.push(f); } }
+            steady += 240;
+            let wall = steady + (steady - 10 * RATE_SAMPLES) / 2000;
+            if let Some((_, _, follow)) = pace.pass(steady, wall) { if follow != Follow::On { got.push(follow); } }
         }
-        assert!(!got.is_empty() && got.iter().all(|f| matches!(f, Follow::Slewed(_))), "{got:?}");
+        assert!(!got.is_empty() && got.iter().all(|follow| matches!(follow, Follow::Slewed(_))), "{got:?}");
     }
 }

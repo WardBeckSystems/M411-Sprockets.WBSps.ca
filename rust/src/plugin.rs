@@ -28,15 +28,15 @@ impl Plugin for SprocketsPlugin {
 
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
-            "/api/sprockets" => Some(loads_obj(body).and_then(|d| crate::post(&d)).map(|v| json_reply(&v))),
+            "/api/sprockets" => Some(loads_obj(body).and_then(|changes| crate::post(&changes)).map(|reply| json_reply(&reply))),
             _ => None,
         }
     }
 }
 
-/// The application, as it declares itself (wbs_plugin::shape): its name, model, domain and the MXL flows it makes.
+/// The application, as it declares itself (wbs_plugin::shape): its name, model, domain and the MXL (Media eXchange Layer) flows it makes.
 ///
-/// Why: the SDP and the NMOS senders tag each flow with its app, its domain and the domain's shape.
+/// Why: the SDP (Session Description Protocol) and the NMOS (Networked Media Open Specifications) senders tag each flow with its app, its domain and the domain's shape.
 pub static APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "SPROCKETS", model: "M411", domain: wbs_plugin::shape::Domain::Playout, flows: &["wbs-sprockets"] };
 
 /// Plugs the M411 tracks into the host: the route, the signal path and the parameters. It starts the machine 3 s later.
@@ -65,86 +65,86 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
         crate::FILM_FLOW => true,
         _ => return None,
     };
-    let st = crate::status();
-    let mut h = Hop::new();
+    let status = crate::status();
+    let mut hop = Hop::new();
     let mut tracks = Vec::new();
-    for (k, t) in st["tracks"].as_array().into_iter().flatten().enumerate() {
-        let f = t["flow"].as_str().unwrap_or("");
-        if f.is_empty() {
+    for (track_index, track) in status["tracks"].as_array().into_iter().flatten().enumerate() {
+        let flow_name = track["flow"].as_str().unwrap_or("");
+        if flow_name.is_empty() {
             continue;
         }
-        h = h.flow(f);
-        let mut s = format!("M411 track {} (channel {}): gain {:+.1} dB", k + 1, t["ch"].as_u64().unwrap_or(0), t["gain_db"].as_f64().unwrap_or(0.0));
+        hop = hop.flow(flow_name);
+        let mut summary = format!("M411 track {} (channel {}): gain {:+.1} dB", track_index + 1, track["ch"].as_u64().unwrap_or(0), track["gain_db"].as_f64().unwrap_or(0.0));
         for (key, name) in [("lo_db", "LF"), ("hi_db", "HF")] {
-            let v = t[key].as_f64().unwrap_or(0.0);
-            if v != 0.0 {
-                s.push_str(&format!(", {name} {v:+.1} dB"));
+            let decibels = track[key].as_f64().unwrap_or(0.0);
+            if decibels != 0.0 {
+                summary.push_str(&format!(", {name} {decibels:+.1} dB"));
             }
         }
-        if t["scratch"].as_bool().unwrap_or(false) {
-            s.push_str(", SCRATCH filter in");
+        if track["scratch"].as_bool().unwrap_or(false) {
+            summary.push_str(", SCRATCH filter in");
         }
-        if t["arm"].as_bool().unwrap_or(false) {
-            s.push_str(", armed");
+        if track["arm"].as_bool().unwrap_or(false) {
+            summary.push_str(", armed");
         }
-        tracks.push(s);
+        tracks.push(summary);
     }
     if !tracks.is_empty() {
-        h = h.step(tracks.join("; "));
+        hop = hop.step(tracks.join("; "));
     }
-    // The play head reads the mag film off the disk, so the film is its origin. The record head with no track set
-    // waits for one by design (idle). Why: the signal map, XTM #25.
+    // The play head reads the magnetic film off the disk, so the film is its origin. The record head with no track set
+    // waits for one by design (idle). Why: the signal map, XTM (Ward-Beck XTM console) #25.
     Some(if play {
-        h.origin("mag film: SPROCKETS BWF files").step("Recorded to the mag film (BWF files, time-stamped with house timecode), played back off the play head")
+        hop.origin("mag film: SPROCKETS BWF files").step("Recorded to the mag film (BWF files, time-stamped with house timecode), played back off the play head")
     } else if tracks.is_empty() {
-        h.step("SPROCKETS record head: the M411 tracks, one channel each").idle()
+        hop.step("SPROCKETS record head: the M411 tracks, one channel each").idle()
     } else {
-        h.step("SPROCKETS record head: the M411 tracks, one channel each")
+        hop.step("SPROCKETS record head: the M411 tracks, one channel each")
     })
 }
 
 /// Gives the parameters of SPROCKETS for the registry: CAPTURE, the frame rate, IN and OUT, and the first eight M411
 /// tracks (sprockets/<n>/…). A machine with more than eight tracks keeps the others on /api/sprockets only.
 ///
-/// Why: the registry (wbs_plugin::params) gives them to IS-07, IS-12, the API card and LOGIC.
+/// Why: the registry (`wbs_plugin::params`) gives them to IS-07, IS-12, the API (Application Programming Interface) card and LOGIC.
 pub fn params() -> Vec<wbs_plugin::params::Param> {
     use wbs_plugin::params::Param;
-    const M: &str = "sprockets";
-    const A: &str = "/api/sprockets";
-    let mut v = vec![
-        Param::boolean(M, "sprockets/capture", "SPROCKETS · CAPTURE").read(A, "/capture").write(A, r#"{"capture": $v}"#),
-        Param::options(M, "sprockets/fps", "SPROCKETS · FPS", &crate::FPS).read(A, "/fps").write(A, r#"{"fps": $v}"#),
-        Param::text(M, "sprockets/in", "SPROCKETS · IN").read(A, "/in").write(A, r#"{"in": $v}"#),
-        Param::text(M, "sprockets/out", "SPROCKETS · OUT").read(A, "/out").write(A, r#"{"out": $v}"#),
+    const MODULE: &str = "sprockets";
+    const API_PATH: &str = "/api/sprockets";
+    let mut parameters = vec![
+        Param::boolean(MODULE, "sprockets/capture", "SPROCKETS · CAPTURE").read(API_PATH, "/capture").write(API_PATH, r#"{"capture": $v}"#),
+        Param::options(MODULE, "sprockets/fps", "SPROCKETS · FPS", &crate::FRAME_RATES).read(API_PATH, "/fps").write(API_PATH, r#"{"fps": $v}"#),
+        Param::text(MODULE, "sprockets/in", "SPROCKETS · IN").read(API_PATH, "/in").write(API_PATH, r#"{"in": $v}"#),
+        Param::text(MODULE, "sprockets/out", "SPROCKETS · OUT").read(API_PATH, "/out").write(API_PATH, r#"{"out": $v}"#),
     ];
-    for n in 1..=crate::TRACKS {
-        let (p, l, r) = (format!("sprockets/{n}"), format!("M411 TRACK {n}"), format!("/tracks/{}", n - 1));
-        let b = |k: &str| format!(r#"{{"track": {{"n": {n}, "{k}": $v}}}}"#);
-        v.push(Param::number(M, format!("{p}/gain"), format!("{l} · GAIN"), -20.0, 20.0, "dB", 0.5).read(A, format!("{r}/gain_db")).write(A, b("gain_db")));
-        v.push(Param::boolean(M, format!("{p}/arm"), format!("{l} · ARM")).read(A, format!("{r}/arm")).write(A, b("arm")));
-        v.push(Param::boolean(M, format!("{p}/scratch"), format!("{l} · SCRATCH")).read(A, format!("{r}/scratch")).write(A, b("scratch")));
-        v.push(Param::text(M, format!("{p}/input"), format!("{l} · INPUT")).read(A, format!("{r}/flow")).write(A, b("flow")));
+    for track_number in 1..=crate::TRACKS {
+        let (path, label, pointer) = (format!("sprockets/{track_number}"), format!("M411 TRACK {track_number}"), format!("/tracks/{}", track_number - 1));
+        let body = |key: &str| format!(r#"{{"track": {{"n": {track_number}, "{key}": $v}}}}"#);
+        parameters.push(Param::number(MODULE, format!("{path}/gain"), format!("{label} · GAIN"), -20.0, 20.0, "dB", 0.5).read(API_PATH, format!("{pointer}/gain_db")).write(API_PATH, body("gain_db")));
+        parameters.push(Param::boolean(MODULE, format!("{path}/arm"), format!("{label} · ARM")).read(API_PATH, format!("{pointer}/arm")).write(API_PATH, body("arm")));
+        parameters.push(Param::boolean(MODULE, format!("{path}/scratch"), format!("{label} · SCRATCH")).read(API_PATH, format!("{pointer}/scratch")).write(API_PATH, body("scratch")));
+        parameters.push(Param::text(MODULE, format!("{path}/input"), format!("{label} · INPUT")).read(API_PATH, format!("{pointer}/flow")).write(API_PATH, body("flow")));
     }
-    v
+    parameters
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn every_parameter_reads_a_value_and_its_body_parses() {
-        let st = crate::status();
-        let tracks = st["tracks"].as_array().map(|a| a.len()).unwrap_or(0);
-        for p in super::params() {
-            let (_, ptr) = p.get.as_ref().unwrap();
+        let status = crate::status();
+        let tracks = status["tracks"].as_array().map(|app| app.len()).unwrap_or(0);
+        for parameter in super::params() {
+            let (_, pointer) = parameter.get.as_ref().unwrap();
             // A machine with fewer than eight tracks reads nothing for the others.
-            let beyond = ptr.strip_prefix("/tracks/").and_then(|r| r.split('/').next()).and_then(|i| i.parse::<usize>().ok()).is_some_and(|i| i >= tracks);
-            assert!(beyond || st.pointer(ptr).is_some(), "{} reads nothing at {ptr}", p.path);
-            let probe = match &p.kind {
-                wbs_plugin::params::Kind::Enum(o) => serde_json::json!(o[0]),
+            let beyond = pointer.strip_prefix("/tracks/").and_then(|rest| rest.split('/').next()).and_then(|index| index.parse::<usize>().ok()).is_some_and(|index| index >= tracks);
+            assert!(beyond || status.pointer(pointer).is_some(), "{} reads nothing at {pointer}", parameter.path);
+            let probe = match &parameter.kind {
+                wbs_plugin::params::Kind::Enum(options) => serde_json::json!(options[0]),
                 wbs_plugin::params::Kind::Text => serde_json::json!(""),
                 _ => serde_json::json!(0),
             };
-            p.body(&probe).unwrap_or_else(|e| panic!("{e}"));
+            parameter.body(&probe).unwrap_or_else(|error| panic!("{error}"));
         }
     }
 
@@ -153,25 +153,25 @@ mod tests {
     #[test]
     fn the_path_follows_what_is_added_and_taken() {
         use wbs_plugin::path::Input;
-        let post = |v: serde_json::Value| crate::post(v.as_object().unwrap()).unwrap();
-        let f = Input::Flow("wbs-path-test-sprockets".into());
+        let post = |changes: serde_json::Value| crate::post(changes.as_object().unwrap()).unwrap();
+        let input = Input::Flow("wbs-path-test-sprockets".into());
         assert!(super::hop("wbs-not-sprockets").is_none());
         post(serde_json::json!({"track": {"n": 1, "flow": ""}}));
-        assert!(!super::hop(crate::FLOW).unwrap().inputs.contains(&f));
+        assert!(!super::hop(crate::FLOW).unwrap().inputs.contains(&input));
         post(serde_json::json!({"track": {"n": 1, "flow": "wbs-path-test-sprockets", "gain_db": 3}}));
-        let h = super::hop(crate::FLOW).unwrap();
-        assert!(h.inputs.contains(&f), "a track added: its flow feeds the record head");
-        assert!(h.steps.iter().any(|s| s.contains("M411 track 1 ")), "{:?}", h.steps);
+        let hop = super::hop(crate::FLOW).unwrap();
+        assert!(hop.inputs.contains(&input), "a track added: its flow feeds the record head");
+        assert!(hop.steps.iter().any(|step| step.contains("M411 track 1 ")), "{:?}", hop.steps);
         post(serde_json::json!({"track": {"n": 1, "flow": ""}}));
-        let h = super::hop(crate::FLOW).unwrap();
-        assert!(!h.inputs.contains(&f), "the track taken: its flow is gone");
-        assert!(!h.steps.iter().any(|s| s.contains("M411 track 1 ")), "{:?}", h.steps);
+        let hop = super::hop(crate::FLOW).unwrap();
+        assert!(!hop.inputs.contains(&input), "the track taken: its flow is gone");
+        assert!(!hop.steps.iter().any(|step| step.contains("M411 track 1 ")), "{:?}", hop.steps);
     }
 
     #[test]
     fn declares_itself() {
         wbs_plugin::shape::declare(&super::APP);
-        let a = wbs_plugin::shape::app_of("wbs-sprockets-play").expect("wbs-sprockets-play has its app");
-        assert_eq!((a.name, a.domain), ("SPROCKETS", wbs_plugin::shape::Domain::Playout));
+        let app = wbs_plugin::shape::app_of("wbs-sprockets-play").expect("wbs-sprockets-play has its app");
+        assert_eq!((app.name, app.domain), ("SPROCKETS", wbs_plugin::shape::Domain::Playout));
     }
 }

@@ -184,25 +184,25 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 
 | Public item | What it does |
 |---|---|
-| `fn bwf_header(tracks: &[String], sod: u64, date: &str, tc: &str, fps: &str) -> (Vec<u8>, u64)` | Gives the header of a file: RIFF/WAVE, bext (602 bytes + coding history), fmt (PCM, or EXTENSIBLE above two channels), iXML, then the header of the data chunk. |
+| `fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str) -> (Vec<u8>, u64)` | Gives the header of a file: RIFF/WAVE, bext (602 bytes + coding history), the format chunk (PCM (Pulse-Code Modulation), or EXTENSIBLE above two channels) … |
 | `fn plug()` | Plugs the M411 tracks into the host: the route, the signal path and the parameters. |
-| `fn tc_label(sod: u64, fps: &str) -> String` | Gives the timecode label of samples since midnight (29.97: drop frame, `;` before the frames; 100: `.`). |
-| `fn tc_parse(s: &str, fps: &str) -> Result<u64, String>` | Reads "HH:MM:SS:FF" (with `:`, `;`, `.` or `,` between) and gives the samples since midnight at the start of that frame. |
-| `const RECORD_FPS: &str = "100"` | The timecode rate of all recordings: TC UTC 100, at all rates that the TRANSPORT shows. |
-| `const RATE: u32 = 48000` | The sample rate of the machine, in Hz. |
+| `fn timecode_label(samples_of_day: u64, frame_rate: &str) -> String` | Gives the timecode label of samples since midnight (29.97: drop frame, `;` before the frames; 100: `.`). |
+| `fn timecode_parse(text: &str, frame_rate: &str) -> Result<u64, String>` | Reads "HH:MM:SS:FF" (with `:`, `;`, `.` or `,` between) and gives the samples since midnight at the start of that frame. |
+| `const RECORD_FRAME_RATE: &str = "100"` | The timecode rate of all recordings: TC UTC 100, at all rates that the TRANSPORT shows. |
+| `const RATE: u32 = 48000` | The sample rate of the machine, in hertz. |
 | `const TRACKS: usize = 8` | The number of tracks at the start. |
-| `const MAX_TRACKS: usize = 64` | The maximum number of tracks. |
-| `const CHUNK: u64 = 600 * R` | The length of a file: ten minutes of the day … |
-| `const OVERLAP: u64 = R` | … plus exactly one second into the next file. |
-| `const FPS: [&str; 5] = ["24", "25", "29.97", "30", "100"]` | The timecode rates. |
-| `const FLOW: &str = "wbs-sprockets"` | The MXL flow of the record head (the tracks after GAIN, the EQ and SCRATCH). |
-| `const TRIM_DB: f64 = 6.0` | The range of the LO and HI EQ trims, ± dB. |
-| `const GAP_DB: f64 = 5.5` | The maximum GAP EQ: 0 … +5.5 dB. |
+| `const MOST_TRACKS: usize = 64` | The most tracks a machine has. |
+| `const CHUNK: u64 = 600 * RATE_SAMPLES` | The length of a file: ten minutes of the day … |
+| `const OVERLAP: u64 = RATE_SAMPLES` | … plus exactly one second into the next file. |
+| `const FRAME_RATES: [&str; 5] = ["24", "25", "29.97", "30", "100"]` | The timecode rates. |
+| `const FLOW: &str = "wbs-sprockets"` | The MXL flow of the record head (the tracks after GAIN, the equaliser and SCRATCH). |
+| `const TRIM_DECIBELS: f64 = 6.0` | The range of the `LO` and `HI` equaliser trims, ± decibels. |
+| `const GAP_DECIBELS: f64 = 5.5` | The most GAP equaliser: 0 … +5.5 decibels. |
 | `const FILM_FLOW: &str = "wbs-sprockets-play"` | The MXL flow of the PLAY head. |
-| `const FILM_CH: usize = 8` | The number of tracks on the heads with nothing on them. |
+| `const FILM_CHANNELS: usize = 8` | The number of tracks on the heads with nothing on them. |
 | `fn status() -> Value` | Gives the status of the machine (GET /api/sprockets). |
 | `fn devices() -> Vec<wbs_plugin::Device>` | Gives the devices of SPROCKETS (GET /api/plugins): one M411 for each track, the recorder (the transport and the flow of the record head) and the film (the flow … |
-| `fn post(d: &Map<String, Value>) -> Result<Value, String>` | Applies one POST /api/sprockets. |
+| `fn post(changes: &Map<String, Value>) -> Result<Value, String>` | Applies one POST /api/sprockets. |
 | `fn start()` | Starts the machine: it restores the settings, then starts the writer thread and the audio thread. |
 
 ### Face
@@ -266,16 +266,16 @@ The example [rust/examples/use_it.rs](rust/examples/use_it.rs):
 
 ```rust
 //! The header of a two-track Broadcast WAVE that starts at 10:00:00.00. No Tap is needed.
-use wbs_sprockets::{bwf_header, tc_label, tc_parse, RATE, RECORD_FPS};
+use wbs_sprockets::{broadcast_wave_header, timecode_label, timecode_parse, RATE, RECORD_FRAME_RATE};
 
 fn main() {
-    let start = tc_parse("10:00:00:00", RECORD_FPS).unwrap(); // samples since midnight
+    let start = timecode_parse("10:00:00:00", RECORD_FRAME_RATE).unwrap(); // samples since midnight
     assert_eq!(start, 10 * 3600 * u64::from(RATE));
-    let tc = tc_label(start, RECORD_FPS);
+    let timecode = timecode_label(start, RECORD_FRAME_RATE);
     let tracks = ["LEFT".to_string(), "RIGHT".to_string()];
-    let (header, data_size_at) = bwf_header(&tracks, start, "2026-01-31", &tc, RECORD_FPS);
+    let (header, data_size_at) = broadcast_wave_header(&tracks, start, "2026-01-31", &timecode, RECORD_FRAME_RATE);
     assert_eq!(&header[..4], b"RIFF");
-    println!("{tc}: {} bytes of header, the data size goes at byte {data_size_at}", header.len());
+    println!("{timecode}: {} bytes of header, the data size goes at byte {data_size_at}", header.len());
 }
 ```
 
@@ -321,7 +321,7 @@ node tools/module-test.mjs Sprockets.WBSps.ca
 | `rust/src/lib.rs` | The state, the status, the devices, the POST changes and the start |
 | `rust/src/timecode.rs` | Timecode labels and parsing, the UTC clock from MXL, the zone offset and the date |
 | `rust/src/dsp.rs` | The SCRATCH filter and the EQ trims |
-| `rust/src/bwf.rs` | The Broadcast WAVE header and the writer thread |
+| `rust/src/broadcast_wave.rs` | The Broadcast WAVE header and the writer thread |
 | `rust/src/engine.rs` | The audio thread: tracks, film, capture and cuts |
 | `rust/src/folders.rs` | Where the bin goes: default, recent and drive folders |
 | `rust/src/store.rs` | The settings in `sprockets.json` |
