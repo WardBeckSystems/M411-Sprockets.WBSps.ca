@@ -212,37 +212,37 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 
 | Export | File | What it is |
 |---|---|---|
-| `const PERF_PX` | [web/FILM.ts](web/FILM.ts) | The distance between perforations in the front view, in px. |
-| `const SHOWN_PERFS_S` | [web/FILM.ts](web/FILM.ts) | The maximum shown speed of the motion, in perforations a second. |
+| `const PERFORATION_PIXELS` | [web/FILM.ts](web/FILM.ts) | The distance between perforations in the front view, in pixels. |
+| `const SHOWN_PERFORATIONS_A_SECOND` | [web/FILM.ts](web/FILM.ts) | The maximum shown speed of the motion, in perforations a second. |
 | `const shownScale` | [web/FILM.ts](web/FILM.ts) | Gives the shown speed divided by the real speed (≤ 1). |
-| `const RECORD_X` | [web/FILM.ts](web/FILM.ts) | The x of the RECORD head in the front view. |
-| `const VIEWER_R` | [web/FILM.ts](web/FILM.ts) | The magnetic tape viewer: its outer radius, the radius of its lens, and the centre of the strip it lies on (y). |
-| `const viewerX` | [web/FILM.ts](web/FILM.ts) | Gives the centre (x) of the viewer for the PLAY head at `play`: just right of the head, kept on the film. |
-| `filmFace(s, online)` | [web/FILM.ts](web/FILM.ts) | Gives the face of the FILM (in its module): the transport, the front view, the screens and the format keys. |
-| `burnSvg(x, y)` | [web/FILM.ts](web/FILM.ts) | Gives a cigarette burn: the changeover cue punched in the top right corner of the frame, a burnt ring around a clear hole, at `x` px right of the RECORD head. |
-| `spliceSvg(x, start)` | [web/FILM.ts](web/FILM.ts) | Gives a splice where the stock was cut (RECORD pushed or released), at `x` px right of the RECORD head. |
-| `laneOf(tracks, i)` | [web/FILM.ts](web/FILM.ts) | Gives the geometry of lane `i` for the trace painter: its top and its height in the front view. |
-| `paintFilm(el, f, perfs, online)` | [web/FILM.ts](web/FILM.ts) | Paints the film on each answer from the Tap (not each frame): the lanes and head gaps light, and the footage counts. |
-| `const tapes` | [web/M411.ts](web/M411.ts) | The masking tape at the foot of each dubber: the user writes, colours or draws on it (the XTM's src/modules/masking-tape.ts). |
+| `const RECORD_HEAD_LEFT` | [web/FILM.ts](web/FILM.ts) | The horizontal position of the RECORD head in the front view. |
+| `const VIEWER_RADIUS` | [web/FILM.ts](web/FILM.ts) | The magnetic tape viewer: its outer radius, the radius of its lens, and the centre of the strip it lies on (y). |
+| `const viewerCentre` | [web/FILM.ts](web/FILM.ts) | Gives the centre (x) of the viewer for the PLAY head at `play`: just right of the head, kept on the film. |
+| `filmFace(state, online)` | [web/FILM.ts](web/FILM.ts) | Gives the face of the FILM (in its module): the transport, the front view, the screens and the format keys. |
+| `burnSvg(horizontal, vertical)` | [web/FILM.ts](web/FILM.ts) | Gives a cigarette burn: the changeover cue punched in the top right corner of the frame, a burnt ring around a clear hole, at `horizontal` pixels right of the … |
+| `spliceSvg(horizontal, start)` | [web/FILM.ts](web/FILM.ts) | Gives a splice where the stock was cut (RECORD pushed or released), at `horizontal` pixels right of the RECORD head. |
+| `laneOf(tracks, lane)` | [web/FILM.ts](web/FILM.ts) | Gives the geometry of lane `lane` for the trace painter: its top and its height in the front view. |
+| `paintFilm(element, film, perforations, online)` | [web/FILM.ts](web/FILM.ts) | Paints the film on each answer from the Tap (not each frame): the lanes and head gaps light, and the footage counts. |
+| `const tapes` | [web/M411.ts](web/M411.ts) | The masking tape at the foot of each dubber: the user writes, colours or draws on it (the XTM (Ward-Beck XTM console)'s src/modules/masking-tape.ts). |
 | `const fileClock` | [web/M411.ts](web/M411.ts) | Gives the name of a file for an eight-character screen: its clock, HH-MM-SS (the date is its folder). |
-| `const GAIN` | [web/M411.ts](web/M411.ts) | The GAIN knob of the M411: −20 … +20 dB in 0.5 dB steps. |
-| `m411Face(t, on, openFile)` | [web/M411.ts](web/M411.ts) | Gives the face of an M411 and the title of its input (the screen, the panel, the square VU and its tape). |
-| `const FPS` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | The timecode rates. |
-| `transportFace(s, on)` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | Gives the face of the TRANSPORT: its panel, with the timecode, the IN / OUT fields, the next cut and the newest files over it. |
+| `const GAIN` | [web/M411.ts](web/M411.ts) | The GAIN knob of the M411: −20 … +20 decibels in 0.5 decibel steps. |
+| `trackAmplifierFace(track, on, openFile)` | [web/M411.ts](web/M411.ts) | Gives the face of an M411 and the title of its input (the screen, the panel, the square VU and its tape). |
+| `const FRAME_RATES` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | The timecode rates. |
+| `transportFace(state, on)` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | Gives the face of the TRANSPORT: its panel, with the timecode, the IN / OUT fields, the next cut and the newest files over it. |
 | `const OTHER` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | The last choice of the BIN picker: type a folder. |
 | `askFolder(now, go, ask)` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | Shows RECORD TO and calls `go` with the folder. |
 | `class FilmTrace` | [web/film-trace.ts](web/film-trace.ts) | The trace of the FILM. |
-| `class SprocketsView` | [web/index.ts](web/index.ts) | The SPROCKETS bucket: FILM, TRANSPORT and HEADS on the SPROCKETS tab, the M411s on MAG WRITER. |
-| `const esc` | [web/kit.ts](web/kit.ts) | Escapes text for HTML. |
-| `flowList(flows, on, attr)` | [web/kit.ts](web/kit.ts) | Gives the flow menu: ROUTER (the router's outputs), then FLOWS (all other flows). |
-| `const dB` | [web/kit.ts](web/kit.ts) | Gives a dB value with its sign (− for negative), with one decimal below 10. |
+| `class SprocketsView` | [web/index.ts](web/index.ts) | The SPROCKETS bucket: FILM, TRANSPORT and HEADS on the SPROCKETS tab, the M411s on `MAG WRITER`. |
+| `const escapeHtml` | [web/kit.ts](web/kit.ts) | Escapes text for HTML (HyperText Markup Language). |
+| `flowList(flows, on, attribute)` | [web/kit.ts](web/kit.ts) | Gives the flow menu: ROUTER (the router's outputs), then FLOWS (all other flows). |
+| `const signedDecibels` | [web/kit.ts](web/kit.ts) | Gives a decibel value with its sign (− for negative), with one decimal below 10. |
 | `const base` | [web/kit.ts](web/kit.ts) | Gives the last part of a path. |
-| `const mmss` | [web/kit.ts](web/kit.ts) | Gives seconds as MM:SS. |
+| `const mmss` | [web/kit.ts](web/kit.ts) | Gives seconds as minutes and seconds, `MM:SS`. |
 | `const dotMatrix` | [web/kit.ts](web/kit.ts) | Gives a red dot-matrix screen of `cols` characters. |
 | `const keyRow` | [web/kit.ts](web/kit.ts) | Gives a key, its legend and its lamp, across the panel (like the rows of the COMS). |
-| `const RATE` | [web/sprockets.ts](web/sprockets.ts) | The sample rate of the machine, in Hz (the Tap's RATE). |
+| `const RATE` | [web/sprockets.ts](web/sprockets.ts) | The sample rate of the machine, in hertz (the Tap's RATE). |
 | `const TRACKS` | [web/sprockets.ts](web/sprockets.ts) | The number of tracks at the start. |
-| `tcLabel(sod, fps)` | [web/sprockets.ts](web/sprockets.ts) | Gives the timecode of samples since midnight, as the Tap labels it (29.97: drop frame, `;` before the frames; 100: `.`). |
+| `timecodeLabel(samplesOfDay, frameRate)` | [web/sprockets.ts](web/sprockets.ts) | Gives the timecode of samples since midnight, as the Tap labels it (29.97: drop frame, `;` before the frames; 100: `.`). |
 | `const sprockets` | [web/sprockets.ts](web/sprockets.ts) | The one client of the page. |
 
 </details>

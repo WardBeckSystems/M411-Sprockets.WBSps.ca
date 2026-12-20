@@ -4,16 +4,16 @@
  *
  * Why: the user asked for it (first called the LAYBACK rack; user, 2026-12-04: "a time code locked wave recorder …
  * records 10 minute chunks that are time coded … a multi track that is based on the film layback amplifier … M410
- * transcription amp … record to a folder in the disk based on the ntp time … an overlap of 1 second exactly in the 10
- * min … an in and out … take the markings: the ARM, the Enable capture, and the inputs selection, and the time code as
+ * transcription `amp` … record to a folder in the disk based on the ntp time … an overlap of 1 second exactly in the 10
+ * `min` … an in and out … take the markings: the ARM, the Enable capture, and the inputs selection, and the time code as
  * displayed"). The transcription amplifier in the archive is the M411 (1969). src/app.ts uses SprocketsView.
  *
  * - FILM (seven modules wide): the film machine, FILM.ts.
- * - TRANSPORT (two modules wide): the time of day as timecode, LOCK (NTP), the frame rate, IN and OUT, ENABLE
+ * - TRANSPORT (two modules wide): the time of day as timecode, LOCK (NTP (Network Time Protocol)), the frame rate, IN and OUT, ENABLE
  *   CAPTURE, the next cut and the files. The folder is above it. TRANSPORT.ts.
  * - HEADS: the meters of the RECORD head and the PLAY head, one row each.
- * - M411 ×N on the MAG WRITER tab: a track. Its input selection is above it (a flow, one channel or the mono sum). On
- *   its face: ARM, GAIN, SCRATCH, REC (lit while the file is written) and a square VU. M411.ts.
+ * - M411 ×N on the `MAG WRITER` tab: a track. Its input selection is above it (a flow, one channel or the mono sum). On
+ *   its face: ARM, GAIN, SCRATCH, `REC` (lit while the file is written) and a square VU (Volume Unit). M411.ts.
  *
  * The Tap does the work (Sprockets.WBSps.ca/rust, /api/sprockets). Without the Tap, the modules show in colour, with
  * nothing lit, and the inputs say 'no TAP'.
@@ -28,17 +28,17 @@ import { racks } from '../../src/audio/engine/racks';
 import { shownFrames, putText, putVar, drawWhenShown } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 import { Pod22Rack8 } from '../../src/meters/pod22';
-import { sprockets, tcLabel, type Track } from './sprockets';
-import { filmFace, PERF_PX, RECORD_X, viewerX, VIEWER_Y } from './FILM';
+import { sprockets, timecodeLabel, type Track } from './sprockets';
+import { filmFace, PERFORATION_PIXELS, RECORD_HEAD_LEFT, viewerCentre, VIEWER_CENTRE_VERTICAL } from './FILM';
 import { FilmTrace } from './film-trace';
-import { esc, flowList, dB, dotMatrix, mmss } from './kit';
+import { escapeHtml, flowList, signedDecibels, dotMatrix, mmss } from './kit';
 import { editTape, tapeBusy } from '../../src/modules/masking-tape';
-import { m411Face, tapes, GAIN } from './M411';
+import { trackAmplifierFace, tapes, GAIN } from './M411';
 import { moveDial } from '../../src/modules/square-vu';
-import { transportFace, askFolder, FPS, OTHER } from './TRANSPORT';
+import { transportFace, askFolder, FRAME_RATES, OTHER } from './TRANSPORT';
 
 
-/** The SPROCKETS rack: FILM, TRANSPORT and HEADS on the SPROCKETS tab, the M411s on MAG WRITER. Why: src/app.ts builds it. */
+/** The SPROCKETS rack: FILM, TRANSPORT and HEADS on the SPROCKETS tab, the M411s on `MAG WRITER`. Why: src/app.ts builds it. */
 export class SprocketsView {
   private dragging = false;
   /** The two rows of the HEADS module: the tracks of the RECORD head and of the PLAY head. */
@@ -48,354 +48,354 @@ export class SprocketsView {
   private filmStamp = -1;
   private filmDrawn: HTMLElement | null = null;
   /** The screw whose menu is open. */
-  private menu: { mod: string; k: 'in' | 'out' } | null = null;
-  constructor(private el: HTMLElement) {}
+  private menu: { module: string; side: 'in' | 'out' } | null = null;
+  constructor(private element: HTMLElement) {}
 
   /** Draws the rack, connects its events and starts the polls and the frame loop (only while on screen). */
   build(): this {
     installKnobDefs();
-    const seen = this.el; // Lazy: polled and drawn only while on screen.
+    const seen = this.element; // Lazy: polled and drawn only while on screen.
     sprockets.onChange(() => this.render());
     sprockets.watch(seen);
     racks.onChange(drawWhenShown(seen, () => this.render())); // The flows that the inputs offer.
     racks.watch(seen);
     this.render();
-    this.el.addEventListener('click', (e) => this.click(e));
-    this.el.addEventListener('change', (e) => this.change(e));
+    this.element.addEventListener('click', (clickEvent) => this.click(clickEvent));
+    this.element.addEventListener('change', (changeEvent) => this.change(changeEvent));
     // A field or a list in use keeps its element (a redraw would take it from under the hand).
-    this.el.addEventListener('focusin', (e) => { if ((e.target as HTMLElement).matches('input, select')) this.dragging = true; });
-    this.el.addEventListener('focusout', () => { this.dragging = false; });
-    this.el.addEventListener('pointerdown', (e) => this.drag(e));
-    this.el.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
-    this.el.addEventListener('dblclick', (e) => {
-      if (this.playHead(e)) { this.setOffset(0); this.render(); }
+    this.element.addEventListener('focusin', (focusEvent) => { if ((focusEvent.target as HTMLElement).matches('input, select')) this.dragging = true; });
+    this.element.addEventListener('focusout', () => { this.dragging = false; });
+    this.element.addEventListener('pointerdown', (pointerEvent) => this.drag(pointerEvent));
+    this.element.addEventListener('wheel', (wheelEvent) => this.wheel(wheelEvent), { passive: false });
+    this.element.addEventListener('dblclick', (doubleClickEvent) => {
+      if (this.playHead(doubleClickEvent)) { this.setOffset(0); this.render(); }
     });
-    registerApiHover((el) => this.apiOf(el));
+    registerApiHover((target) => this.apiOf(target));
     shownFrames(seen, () => this.paint()); // Lazy: a frame loop only while on screen.
     return this;
   }
 
   /** Gives the tiny meters: one for each channel, with equal spaces (1 … 64). The selected ones have a lit frame. */
-  private band(cls: string, key: string, n: number, sel: (c: number) => boolean, title: (c: number) => string): string {
-    return `<div class="lb-band ${cls}" data-lb-band="${key}">${Array.from({ length: n }, (_, c) => `<i class="${sel(c) ? 'lb-sel' : ''}" data-lb-c="${c + 1}" title="${esc(title(c))}"><b></b></i>`).join('')}</div>`;
+  private band(className: string, key: string, meterCount: number, selected: (channel: number) => boolean, title: (channel: number) => string): string {
+    return `<div class="lb-band ${className}" data-lb-band="${key}">${Array.from({ length: meterCount }, (_, channel) => `<i class="${selected(channel) ? 'lb-sel' : ''}" data-lb-c="${channel + 1}" title="${escapeHtml(title(channel))}"><b></b></i>`).join('')}</div>`;
   }
 
   /**
    * Gives one module slot: the top screw picks its input (the meters of its channels beside it), the bottom screw shows its output.
-   * Every face carries the number M411 (one number for each repo; `does`, at its foot, tells them apart: XTM #167). `label`
-   * is its aria-label: the IS-07 tallies and the API card are named from it, so it keeps its old words.
+   * Every face carries the number M411 (one number for each repository; `does`, at its foot, tells them apart: XTM (Ward-Beck XTM
+   * console) #167). `label` is its aria-label: the IS-07 tallies and the API (Application Programming Interface) card are named from it, so it keeps its old words.
    */
-  private slot(mod: string, label: string, does: string, face: string, io: { in?: string; out: string; inBand?: string; outBand: string }, units = 1): string {
+  private slot(module: string, label: string, does: string, face: string, io: { in?: string; out: string; inBand?: string; outBand: string }, units = 1): string {
     const dim = sprockets.online ? '' : ' ir-idle';
-    const screw = (k: 'in' | 'out', title: string) => `<button type="button" class="wbs-screw lb-screw lb-screw-${k}" data-lb-sel="${k}" data-lb-mod="${mod}" aria-haspopup="menu" aria-expanded="${this.menu?.mod === mod && this.menu.k === k}" title="${esc(title)}"></button>`;
-    const menu = this.menu?.mod === mod ? this.menuHtml(mod, this.menu.k) : '';
+    const screw = (side: 'in' | 'out', title: string) => `<button type="button" class="wbs-screw lb-screw lb-screw-${side}" data-lb-sel="${side}" data-lb-mod="${module}" aria-haspopup="menu" aria-expanded="${this.menu?.module === module && this.menu.side === side}" title="${escapeHtml(title)}"></button>`;
+    const menu = this.menu?.module === module ? this.menuHtml(module, this.menu.side) : '';
     // The slot of a wide module is as wide as its modules (css/components/insert-rack.css makes each slot one module wide).
     return `<div class="ir-slot lb-slot" data-rack-units="${units}"${units > 1 ? ` style="width:${175 * units}px;min-width:${175 * units}px"` : ''}>
-      <section class="wbs-mod ir-mod lb-mod" data-lb="${mod}"${units > 1 ? ` style="--rack-units:${units}"` : ''} aria-label="${esc(label)}">
+      <section class="wbs-mod ir-mod lb-mod" data-lb="${module}"${units > 1 ? ` style="--rack-units:${units}"` : ''} aria-label="${escapeHtml(label)}">
         <div class="wbs-mod-top"><span>WBS</span>${io.in !== undefined ? screw('in', io.in) : '<i class="wbs-screw"></i>'}<span>M411</span></div>
         ${io.inBand ?? ''}
-        <div class="wbs-mod-does">${esc(does)}</div>
+        <div class="wbs-mod-does">${escapeHtml(does)}</div>
         <div class="wbs-mod-grp ir-panel-grp${dim}">${face}</div>
         ${io.outBand}${screw('out', io.out)}${menu}
       </section></div>`;
   }
 
   /** Gives the menu of a screw: the input of a track (the flows, then its channels), its output, or the folder of the transport. */
-  private menuHtml(mod: string, k: 'in' | 'out'): string {
-    const s = sprockets.s;
-    const n = +(/^TRK(\d)$/.exec(mod)?.[1] ?? 0);
-    const t = s.tracks[n - 1];
+  private menuHtml(module: string, side: 'in' | 'out'): string {
+    const state = sprockets.state;
+    const trackNumber = +(/^TRK(\d)$/.exec(module)?.[1] ?? 0);
+    const track = state.tracks[trackNumber - 1];
     let body = '';
-    if (t && k === 'in') {
-      const flows = racks.flows.filter((x) => x.id !== s.flow);
-      const ch = flows.find((x) => x.id === t.flow)?.channels ?? t.inputs?.length ?? 0;
-      body = `<b>INPUT · TRK ${n}</b><div class="lb-menu-list">`
-        + `<button type="button" class="${t.flow ? '' : 'lb-on'}" data-lb-pick-flow="">— none —</button></div>`
-        + flowList(flows, (id) => id === t.flow, 'data-lb-pick-flow')
-        + (t.flow ? `<b>CHANNEL</b><div class="lb-menu-chs"><button type="button" class="${t.ch ? '' : 'lb-on'}" data-lb-pick-ch="0">SUM</button>${Array.from({ length: ch }, (_, c) => `<button type="button" class="${t.ch === c + 1 ? 'lb-on' : ''}" data-lb-pick-ch="${c + 1}">${c + 1}</button>`).join('')}</div>` : '');
-    } else if (mod === 'FILM' && k === 'in') {
-      const flows = racks.flows.filter((x) => x.id !== s.flow && x.id !== s.film?.out_flow);
+    if (track && side === 'in') {
+      const flows = racks.flows.filter((flow) => flow.id !== state.flow);
+      const channelCount = flows.find((flow) => flow.id === track.flow)?.channels ?? track.inputs?.length ?? 0;
+      body = `<b>INPUT · TRK ${trackNumber}</b><div class="lb-menu-list">`
+        + `<button type="button" class="${track.flow ? '' : 'lb-on'}" data-lb-pick-flow="">— none —</button></div>`
+        + flowList(flows, (id) => id === track.flow, 'data-lb-pick-flow')
+        + (track.flow ? `<b>CHANNEL</b><div class="lb-menu-chs"><button type="button" class="${track.ch ? '' : 'lb-on'}" data-lb-pick-ch="0">SUM</button>${Array.from({ length: channelCount }, (_, channel) => `<button type="button" class="${track.ch === channel + 1 ? 'lb-on' : ''}" data-lb-pick-ch="${channel + 1}">${channel + 1}</button>`).join('')}</div>` : '');
+    } else if (module === 'FILM' && side === 'in') {
+      const flows = racks.flows.filter((flow) => flow.id !== state.flow && flow.id !== state.film?.out_flow);
       body = `<b>INPUT · ONE FLOW, CHANNEL n TO TRACK n</b><div class="lb-menu-list">`
-        + `<button type="button" class="${s.film?.input ? '' : 'lb-on'}" data-lb-pick-input="">— each M411 its own —</button></div>`
-        + flowList(flows, (id) => id === s.film?.input, 'data-lb-pick-input')
+        + `<button type="button" class="${state.film?.input ? '' : 'lb-on'}" data-lb-pick-input="">— each M411 its own —</button></div>`
+        + flowList(flows, (id) => id === state.film?.input, 'data-lb-pick-input')
         + '<small>picking one sets the tracks to its channels: as many as it has</small>';
-    } else if (mod === 'FILM') {
-      body = `<b>OUTPUT · PLAY HEAD</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${esc(s.film?.out_flow ?? '')} · ${s.tracks.length} ch</button></div><small>the film, read back ${esc(s.film?.offset_frames ?? '')} frames + perfs after the RECORD head</small>`;
-    } else if (t) {
-      body = `<b>OUTPUT · TRK ${n}</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${esc(s.flow)} · CH ${n}</button></div><small>into every file while ARMED; the router hears it as ${esc(s.flow)}</small>`;
+    } else if (module === 'FILM') {
+      body = `<b>OUTPUT · PLAY HEAD</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${escapeHtml(state.film?.out_flow ?? '')} · ${state.tracks.length} ch</button></div><small>the film, read back ${escapeHtml(state.film?.offset_frames ?? '')} frames + perfs after the RECORD head</small>`;
+    } else if (track) {
+      body = `<b>OUTPUT · TRK ${trackNumber}</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${escapeHtml(state.flow)} · CH ${trackNumber}</button></div><small>into every file while ARMED; the router hears it as ${escapeHtml(state.flow)}</small>`;
     } else {
-      body = `<b>OUTPUT · FILES</b><small>into the BIN on the face, a folder per day in it · ${esc(s.flow)}: all eight tracks</small>`;
+      body = `<b>OUTPUT · FILES</b><small>into the BIN on the face, a folder per day in it · ${escapeHtml(state.flow)}: all eight tracks</small>`;
     }
-    return `<div class="lb-menu lb-menu-${k}" role="menu">${body}</div>`;
+    return `<div class="lb-menu lb-menu-${side}" role="menu">${body}</div>`;
   }
 
   /** Draws the whole rack again from the state. Why: the shape of the state changed (not only the meters). */
   private render(): void {
-    if (tapeBusy(this.el)) return;
+    if (tapeBusy(this.element)) return;
     if (this.dragging) return; // The knob in the hand and the field in use keep their elements.
-    this.trace.spHtml = null; // A new film face: write its splices again.
-    const s = sprockets.s;
+    this.trace.splicesHtml = null; // A new film face: write its splices again.
+    const state = sprockets.state;
     const on = sprockets.online;
-    const openFile = s.files.find((f) => f.open);
-    const tracks = s.tracks.map((t) => {
-      const { face, inTitle } = m411Face(t, on, openFile);
-      const nIn = t.inputs?.length ?? 0;
-      return this.slot(`TRK${t.n}`, `M411 Recorder · TRK ${t.n}`, `Recorder · TRK ${t.n}`, face,
+    const openFile = state.files.find((file) => file.open);
+    const tracks = state.tracks.map((track) => {
+      const { face, inTitle } = trackAmplifierFace(track, on, openFile);
+      const inputCount = track.inputs?.length ?? 0;
+      return this.slot(`TRK${track.n}`, `M411 Recorder · TRK ${track.n}`, `Recorder · TRK ${track.n}`, face,
         {
           in: inTitle,
-          inBand: this.band('lb-band-in', `in${t.n}`, nIn, (c) => !t.ch || t.ch === c + 1, (c) => `CH ${c + 1}${t.ch === c + 1 ? ' (recorded)' : !t.ch ? ' (in the sum)' : ''}: click to record it`),
-          out: `OUTPUT: ${s.flow} CH ${t.n} (click to see)`,
-          outBand: this.band('lb-band-out', `out${t.n}`, 1, () => true, () => `TRK ${t.n} out`),
+          inBand: this.band('lb-band-in', `in${track.n}`, inputCount, (channel) => !track.ch || track.ch === channel + 1, (channel) => `CH ${channel + 1}${track.ch === channel + 1 ? ' (recorded)' : !track.ch ? ' (in the sum)' : ''}: click to record it`),
+          out: `OUTPUT: ${state.flow} CH ${track.n} (click to see)`,
+          outBand: this.band('lb-band-out', `out${track.n}`, 1, () => true, () => `TRK ${track.n} out`),
         });
     }).join('');
-    const face = transportFace(s, on);
+    const face = transportFace(state, on);
     const transport = this.slot('TRANSPORT', 'SPROCKETS Timecode · Capture', 'Timecode · Capture', face, {
       out: 'OUTPUT: the files, into the BIN (click to see)',
-      outBand: this.band('lb-band-out', 'out', s.tracks.length, (c) => !!s.tracks[c]?.arm, (c) => `TRK ${c + 1}${s.tracks[c]?.arm ? ' (armed)' : ''}`),
+      outBand: this.band('lb-band-out', 'out', state.tracks.length, (channel) => !!state.tracks[channel]?.arm, (channel) => `TRK ${channel + 1}${state.tracks[channel]?.arm ? ' (armed)' : ''}`),
     }, 2);
     // The machine (user, 2026-12-04: "this is the tab"): the film, its heads, the tracks. Seven modules wide.
-    const f = s.film;
-    const film = this.slot('FILM', 'SPROCKETS Recorder · Player', 'SPROCKETS Recorder · Player', filmFace(s, on), {
-      in: `INPUT: ${f?.input ? `${f.input_label || f.input}, channel n to track n` : 'each M411 its own'} (click to choose one flow for all)`,
-      out: `OUTPUT: the PLAY head, ${f?.out_flow ?? 'wbs-sprockets-play'} (${s.tracks.length} channels)`,
+    const filmState = state.film;
+    const film = this.slot('FILM', 'SPROCKETS Recorder · Player', 'SPROCKETS Recorder · Player', filmFace(state, on), {
+      in: `INPUT: ${filmState?.input ? `${filmState.input_label || filmState.input}, channel n to track n` : 'each M411 its own'} (click to choose one flow for all)`,
+      out: `OUTPUT: the PLAY head, ${filmState?.out_flow ?? 'wbs-sprockets-play'} (${state.tracks.length} channels)`,
       outBand: '',
     }, 7);
     // The meters of the heads are on their own module beside the transport, one row each (user, 2026-12-06: "the
     // output meters of the sprockets should be on a module beside the sprocket driver transport … double row").
     const heads = this.slot('HEADS', 'SPROCKETS Record · Play', 'Record · Play', `<div class="lb-heads">
         <b>RECORD</b><div class="lb-heads-row" data-lb-heads="rec" title="each track at the RECORD head"></div>
-        <b>PLAY</b><div class="lb-heads-row" data-lb-heads="play" title="each track at the PLAY head: ${esc(f?.out_flow ?? 'wbs-sprockets-play')}"></div></div>`, { outBand: '', out: `OUTPUT: the PLAY head, ${f?.out_flow ?? 'wbs-sprockets-play'}` }); // Seven wide (user, 2026-12-04: "one more module wide"; 2026-12-05: "make the tape heads 2 more module wide").
-    // Two tabs (user, 2026-12-04: "this should be 8 wide second page … Mag Writer"): the machine and its transport,
-    // then the M411s together on MAG WRITER (rack-ratio.ts: data-rack-break starts a bay on its own tab).
-    this.el.dataset.rackPageNames = 'SPROCKETS|MAG WRITER';
-    this.el.innerHTML = `<div class="wbs-bay ir-bay lb-bay">${film}${transport}${heads}</div><div class="wbs-bay ir-bay lb-bay lb-bay-tracks" data-rack-break="page">${tracks}</div>`;
-    const row = (k: string) => new Pod22Rack8(this.el.querySelector<HTMLElement>(`[data-lb-heads="${k}"]`)!, Math.max(2, s.tracks.length));
+        <b>PLAY</b><div class="lb-heads-row" data-lb-heads="play" title="each track at the PLAY head: ${escapeHtml(filmState?.out_flow ?? 'wbs-sprockets-play')}"></div></div>`, { outBand: '', out: `OUTPUT: the PLAY head, ${filmState?.out_flow ?? 'wbs-sprockets-play'}` }); // Seven wide (user, 2026-12-04: "one more module wide"; 2026-12-05: "make the tape heads 2 more module wide").
+    // Two tabs (user, 2026-12-04: "this should be 8 wide second page … `Mag Writer`"): the machine and its transport,
+    // then the M411s together on `MAG WRITER` (rack-ratio.ts: data-rack-break starts a bay on its own tab).
+    this.element.dataset.rackPageNames = 'SPROCKETS|MAG WRITER';
+    this.element.innerHTML = `<div class="wbs-bay ir-bay lb-bay">${film}${transport}${heads}</div><div class="wbs-bay ir-bay lb-bay lb-bay-tracks" data-rack-break="page">${tracks}</div>`;
+    const row = (head: string) => new Pod22Rack8(this.element.querySelector<HTMLElement>(`[data-lb-heads="${head}"]`)!, Math.max(2, state.tracks.length));
     this.heads = [row('rec'), row('play')];
     this.headsFit = false;
   }
 
   /** Handles a change: a timecode field (IN, OUT) or the BIN picker. */
-  private change(e: Event): void {
-    const t = e.target as HTMLElement;
-    if (t.matches('select[data-lb-flow]')) sprockets.set({ track: { n: +t.dataset.lbFlow!, flow: (t as HTMLSelectElement).value, ch: 0 } });
-    else if (t.matches('select[data-lb-ch]')) sprockets.set({ track: { n: +t.dataset.lbCh!, ch: +(t as HTMLSelectElement).value } });
-    else if (t.matches('input[data-lb-tcin]')) sprockets.set({ [t.dataset.lbTcin!]: (t as HTMLInputElement).value.trim() });
-    else if (t.matches('select[data-lb-bin]')) {
-      const v = (t as HTMLSelectElement).value;
-      if (v === OTHER) { (t as HTMLSelectElement).value = sprockets.s.folder; askFolder(sprockets.s.folder, (folder) => sprockets.set({ folder }), true); }
-      else sprockets.set({ folder: v });
+  private change(changeEvent: Event): void {
+    const target = changeEvent.target as HTMLElement;
+    if (target.matches('select[data-lb-flow]')) sprockets.set({ track: { n: +target.dataset.lbFlow!, flow: (target as HTMLSelectElement).value, ch: 0 } });
+    else if (target.matches('select[data-lb-ch]')) sprockets.set({ track: { n: +target.dataset.lbCh!, ch: +(target as HTMLSelectElement).value } });
+    else if (target.matches('input[data-lb-tcin]')) sprockets.set({ [target.dataset.lbTcin!]: (target as HTMLInputElement).value.trim() });
+    else if (target.matches('select[data-lb-bin]')) {
+      const value = (target as HTMLSelectElement).value;
+      if (value === OTHER) { (target as HTMLSelectElement).value = sprockets.state.folder; askFolder(sprockets.state.folder, (folder) => sprockets.set({ folder }), true); }
+      else sprockets.set({ folder: value });
     }
     else return;
     this.dragging = false;
-    (t as HTMLElement).blur();
+    (target as HTMLElement).blur();
   }
 
   /** Handles a click: a screw menu, a menu item, a channel meter, or a key. */
-  private click(e: Event): void {
-    const el = e.target as HTMLElement;
-    const tp = el.closest<HTMLElement>('.lb-tape[data-mtape]');
-    if (tp) { e.stopPropagation(); editTape(tp, tapes, () => this.render(), 16); return; }
-    const sc = el.closest<HTMLElement>('[data-lb-sel]');
-    if (sc) {
-      const m = { mod: sc.dataset.lbMod!, k: sc.dataset.lbSel as 'in' | 'out' };
-      this.menu = this.menu?.mod === m.mod && this.menu.k === m.k ? null : m;
+  private click(clickEvent: Event): void {
+    const target = clickEvent.target as HTMLElement;
+    const tape = target.closest<HTMLElement>('.lb-tape[data-mtape]');
+    if (tape) { clickEvent.stopPropagation(); editTape(tape, tapes, () => this.render(), 16); return; }
+    const screw = target.closest<HTMLElement>('[data-lb-sel]');
+    if (screw) {
+      const picked = { module: screw.dataset.lbMod!, side: screw.dataset.lbSel as 'in' | 'out' };
+      this.menu = this.menu?.module === picked.module && this.menu.side === picked.side ? null : picked;
       this.render();
       return;
     }
-    const n = +(/^TRK(\d)$/.exec(el.closest<HTMLElement>('[data-lb]')?.dataset.lb ?? '')?.[1] ?? 0);
-    const pf = el.closest<HTMLElement>('[data-lb-pick-flow]');
-    if (pf && n) { sprockets.set({ track: { n, flow: pf.dataset.lbPickFlow, ch: 0 } }); this.render(); return; }
-    const pi = el.closest<HTMLElement>('[data-lb-pick-input]');
-    if (pi) {
-      const id = pi.dataset.lbPickInput!, ch = racks.flows.find((x) => x.id === id)?.channels ?? 0;
+    const trackNumber = +(/^TRK(\d)$/.exec(target.closest<HTMLElement>('[data-lb]')?.dataset.lb ?? '')?.[1] ?? 0);
+    const pickedFlow = target.closest<HTMLElement>('[data-lb-pick-flow]');
+    if (pickedFlow && trackNumber) { sprockets.set({ track: { n: trackNumber, flow: pickedFlow.dataset.lbPickFlow, ch: 0 } }); this.render(); return; }
+    const pickedInput = target.closest<HTMLElement>('[data-lb-pick-input]');
+    if (pickedInput) {
+      const id = pickedInput.dataset.lbPickInput!, channelCount = racks.flows.find((flow) => flow.id === id)?.channels ?? 0;
       // One flow: as many tracks as it has channels (the amps increase with them).
-      sprockets.set(id ? { tracks: Math.max(1, Math.min(64, ch || sprockets.s.tracks.length)), input: id } : { input: '' });
+      sprockets.set(id ? { tracks: Math.max(1, Math.min(64, channelCount || sprockets.state.tracks.length)), input: id } : { input: '' });
       this.menu = null; this.render(); return;
     }
-    const tk = el.closest<HTMLElement>('[data-film-tracks]');
-    if (tk) { sprockets.set({ tracks: Math.max(1, Math.min(64, sprockets.s.tracks.length + +tk.dataset.filmTracks!)) }); return; }
-    const pc = el.closest<HTMLElement>('[data-lb-pick-ch]');
-    if (pc && n) { sprockets.set({ track: { n, ch: +pc.dataset.lbPickCh! } }); this.menu = null; this.render(); return; }
+    const tracksKey = target.closest<HTMLElement>('[data-film-tracks]');
+    if (tracksKey) { sprockets.set({ tracks: Math.max(1, Math.min(64, sprockets.state.tracks.length + +tracksKey.dataset.filmTracks!)) }); return; }
+    const pickedChannel = target.closest<HTMLElement>('[data-lb-pick-ch]');
+    if (pickedChannel && trackNumber) { sprockets.set({ track: { n: trackNumber, ch: +pickedChannel.dataset.lbPickCh! } }); this.menu = null; this.render(); return; }
     // A channel meter beside the top screw: record that channel (click again: the sum).
-    const mc = el.closest<HTMLElement>('.lb-band-in [data-lb-c]');
-    if (mc && n) { const c = +mc.dataset.lbC!; sprockets.set({ track: { n, ch: sprockets.s.tracks[n - 1]?.ch === c ? 0 : c } }); this.render(); return; }
-    if (!el.closest('.lb-menu') && this.menu) { this.menu = null; this.render(); }
-    const b = el.closest<HTMLElement>('button[data-ir-mod]');
-    if (!b) return;
-    const mod = b.dataset.irMod!, key = b.dataset.irKey!, s = sprockets.s;
-    const trk = /^TRK(\d)$/.exec(mod);
-    if (trk) {
-      const t = s.tracks[+trk[1] - 1]!;
-      if (key === 'arm' || key === 'scratch') sprockets.set({ track: { n: t.n, [key]: !t[key] } });
-    } else if (mod === 'TRANSPORT') {
-      if (key === 'capture') { if (s.capture) sprockets.set({ capture: false }); else askFolder(s.folder, (folder) => sprockets.set({ folder, capture: true })); }
-      else if (key === 'fps') sprockets.set({ fps: FPS[+b.dataset.irVal!] });
+    const channelMeter = target.closest<HTMLElement>('.lb-band-in [data-lb-c]');
+    if (channelMeter && trackNumber) { const channel = +channelMeter.dataset.lbC!; sprockets.set({ track: { n: trackNumber, ch: sprockets.state.tracks[trackNumber - 1]?.ch === channel ? 0 : channel } }); this.render(); return; }
+    if (!target.closest('.lb-menu') && this.menu) { this.menu = null; this.render(); }
+    const button = target.closest<HTMLElement>('button[data-ir-mod]');
+    if (!button) return;
+    const module = button.dataset.irMod!, key = button.dataset.irKey!, state = sprockets.state;
+    const trackMatch = /^TRK(\d)$/.exec(module);
+    if (trackMatch) {
+      const track = state.tracks[+trackMatch[1] - 1]!;
+      if (key === 'arm' || key === 'scratch') sprockets.set({ track: { n: track.n, [key]: !track[key] } });
+    } else if (module === 'TRANSPORT') {
+      if (key === 'capture') { if (state.capture) sprockets.set({ capture: false }); else askFolder(state.folder, (folder) => sprockets.set({ folder, capture: true })); }
+      else if (key === 'fps') sprockets.set({ fps: FRAME_RATES[+button.dataset.irVal!] });
       // IN / OUT: mark the timecode now. If it is marked: clear it.
-      else if (key === 'in' || key === 'out') sprockets.set({ [key]: s[key] ? '' : tcLabel(sprockets.sodNow(), s.fps) });
+      else if (key === 'in' || key === 'out') sprockets.set({ [key]: state[key] ? '' : timecodeLabel(sprockets.samplesOfDayNow(), state.fps) });
     }
     this.render();
   }
 
   /** Sets a knob of a track to the position `t` (0 … 1) and sends the value. */
-  private turn(knob: HTMLElement, t: number): void {
-    const n = +(/^TRK(\d)$/.exec(knob.dataset.irMod!)?.[1] ?? 0);
-    const tr = sprockets.s.tracks[n - 1];
-    if (!tr) return;
-    const v = Math.round(fromT(GAIN, Math.max(0, Math.min(1, t))) * 2) / 2;
-    if (v === tr.gain_db) return;
-    sprockets.set({ track: { n, gain_db: v } });
-    knob.querySelectorAll('.ir-rot').forEach((g) => g.setAttribute('transform', `rotate(${(-150 + 300 * toT(GAIN, v)).toFixed(1)})`));
-    knob.title = `GAIN ${dB(v)} dB`;
+  private turn(knob: HTMLElement, position: number): void {
+    const trackNumber = +(/^TRK(\d)$/.exec(knob.dataset.irMod!)?.[1] ?? 0);
+    const track = sprockets.state.tracks[trackNumber - 1];
+    if (!track) return;
+    const gain = Math.round(fromT(GAIN, Math.max(0, Math.min(1, position))) * 2) / 2;
+    if (gain === track.gain_db) return;
+    sprockets.set({ track: { n: trackNumber, gain_db: gain } });
+    knob.querySelectorAll('.ir-rot').forEach((group) => group.setAttribute('transform', `rotate(${(-150 + 300 * toT(GAIN, gain)).toFixed(1)})`));
+    knob.title = `GAIN ${signedDecibels(gain)} dB`;
   }
 
 
   /** Gives the knob of a track under an event, with its track. */
-  private knobOf(e: Event): { el: HTMLElement; tr: Track } | null {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('.ir-knob[data-ir-mod]');
-    const tr = el && sprockets.s.tracks[+(/^TRK(\d)$/.exec(el.dataset.irMod!)?.[1] ?? 0) - 1];
-    return el && tr ? { el, tr } : null;
+  private knobOf(event: Event): { knob: HTMLElement; track: Track } | null {
+    const knob = (event.target as HTMLElement).closest<HTMLElement>('.ir-knob[data-ir-mod]');
+    const track = knob && sprockets.state.tracks[+(/^TRK(\d)$/.exec(knob.dataset.irMod!)?.[1] ?? 0) - 1];
+    return knob && track ? { knob: knob, track: track } : null;
   }
 
-  /** Gives the PLAY head under the pointer, with its SVG (to convert one perforation of the front view to screen px). */
-  private playHead(e: Event): { g: SVGGElement; svg: SVGSVGElement } | null {
-    const g = (e.target as Element).closest<SVGGElement>('[data-film-play]');
-    const svg = g?.ownerSVGElement;
-    return g && svg && sprockets.online && sprockets.s.film ? { g, svg } : null;
+  /** Gives the PLAY head under the pointer, with its SVG (Scalable Vector Graphics) (to convert one perforation of the front view to screen pixels). */
+  private playHead(event: Event): { group: SVGGElement; svg: SVGSVGElement } | null {
+    const group = (event.target as Element).closest<SVGGElement>('[data-film-play]');
+    const svg = group?.ownerSVGElement;
+    return group && svg && sprockets.online && sprockets.state.film ? { group: group, svg } : null;
   }
 
   /** Sets the sprocket-to-head offset, in perforations (clamped to the film's maximum), and sends it. */
-  private setOffset(perfs: number): void {
-    const f = sprockets.s.film;
-    if (!f) return;
-    perfs = Math.max(0, Math.min(f.max_perfs, Math.round(perfs)));
-    if (perfs === f.offset_perfs) return;
-    f.offset_perfs = perfs;
-    sprockets.set({ film: { offset_perfs: perfs } });
+  private setOffset(perforations: number): void {
+    const film = sprockets.state.film;
+    if (!film) return;
+    perforations = Math.max(0, Math.min(film.max_perfs, Math.round(perforations)));
+    if (perforations === film.offset_perfs) return;
+    film.offset_perfs = perforations;
+    sprockets.set({ film: { offset_perfs: perforations } });
   }
 
   /** Handles a drag: a knob of a track, or the PLAY head. */
-  private drag(e: PointerEvent): void {
-    const ph = this.playHead(e);
-    if (ph) {
+  private drag(pointerEvent: PointerEvent): void {
+    const playHead = this.playHead(pointerEvent);
+    if (playHead) {
       // Drag the PLAY head along the perforations: the sprocket-to-head offset (user: "so the user can move the
       // sprocket to head offset to make sync").
-      const m = ph.svg.getScreenCTM();
-      if (!m) return;
+      const screenMatrix = playHead.svg.getScreenCTM();
+      if (!screenMatrix) return;
       this.dragging = true;
-      ph.g.setPointerCapture(e.pointerId);
-      const move = (ev: PointerEvent) => {
-        const x = (ev.clientX - m.e) / m.a;
-        const p = Math.round((x - RECORD_X) / PERF_PX);
-        this.setOffset(p);
-        const play = RECORD_X + Math.min(sprockets.s.film?.offset_perfs ?? 0, 64) * PERF_PX;
-        ph.g.setAttribute('transform', `translate(${play} 0)`);
+      playHead.group.setPointerCapture(pointerEvent.pointerId);
+      const move = (moveEvent: PointerEvent) => {
+        const horizontal = (moveEvent.clientX - screenMatrix.e) / screenMatrix.a;
+        const perforations = Math.round((horizontal - RECORD_HEAD_LEFT) / PERFORATION_PIXELS);
+        this.setOffset(perforations);
+        const play = RECORD_HEAD_LEFT + Math.min(sprockets.state.film?.offset_perfs ?? 0, 64) * PERFORATION_PIXELS;
+        playHead.group.setAttribute('transform', `translate(${play} 0)`);
         // The tape viewer goes with the head; its bars are written again for the new place on the next answer.
-        const v = ph.svg.querySelector<SVGGElement>('[data-film-viewer]'), cx = viewerX(play);
-        if (v && v.dataset.filmViewer !== String(cx)) {
-          v.dataset.filmViewer = String(cx);
-          v.setAttribute('transform', `translate(${cx} ${VIEWER_Y})`);
-          v.querySelector('[data-film-viewer-film]')?.setAttribute('transform', `translate(${-cx} ${-VIEWER_Y})`);
+        const viewer = playHead.svg.querySelector<SVGGElement>('[data-film-viewer]'), centre = viewerCentre(play);
+        if (viewer && viewer.dataset.filmViewer !== String(centre)) {
+          viewer.dataset.filmViewer = String(centre);
+          viewer.setAttribute('transform', `translate(${centre} ${VIEWER_CENTRE_VERTICAL})`);
+          viewer.querySelector('[data-film-viewer-film]')?.setAttribute('transform', `translate(${-centre} ${-VIEWER_CENTRE_VERTICAL})`);
           this.filmStamp = -1;
         }
       };
-      const up = () => { ph.g.removeEventListener('pointermove', move); this.dragging = false; this.render(); };
-      ph.g.addEventListener('pointermove', move);
-      ph.g.addEventListener('pointerup', up, { once: true });
-      ph.g.addEventListener('pointercancel', up, { once: true });
+      const up = () => { playHead.group.removeEventListener('pointermove', move); this.dragging = false; this.render(); };
+      playHead.group.addEventListener('pointermove', move);
+      playHead.group.addEventListener('pointerup', up, { once: true });
+      playHead.group.addEventListener('pointercancel', up, { once: true });
       return;
     }
-    const k = sprockets.online ? this.knobOf(e) : null;
-    if (!k || e.button > 0) return;
-    // The drag law (src/modules/knob-drag.ts): up / down, 200 px for the sweep; a tap changes nothing.
-    knobDragT(e, k.el, GAIN, toT(GAIN, k.tr.gain_db), (t) => this.turn(k.el, t), (moved) => { this.dragging = false; if (moved) this.render(); });
+    const knob = sprockets.online ? this.knobOf(pointerEvent) : null;
+    if (!knob || pointerEvent.button > 0) return;
+    // The drag law (src/modules/knob-drag.ts): up / down, 200 pixels for the sweep; a tap changes nothing.
+    knobDragT(pointerEvent, knob.knob, GAIN, toT(GAIN, knob.track.gain_db), (position) => this.turn(knob.knob, position), (moved) => { this.dragging = false; if (moved) this.render(); });
     this.dragging = true;
   }
 
   /** Handles the mouse wheel: a knob of a track, or the PLAY head (one perforation a notch). */
-  private wheel(e: WheelEvent): void {
-    if (this.playHead(e) && sprockets.s.film) { e.preventDefault(); this.setOffset(sprockets.s.film.offset_perfs + (e.deltaY < 0 ? 1 : -1)); this.render(); return; }
-    const k = sprockets.online ? this.knobOf(e) : null;
-    if (!k) return;
-    e.preventDefault();
-    const d = wheelT(e, GAIN);
-    if (d) this.turn(k.el, toT(GAIN, k.tr.gain_db) + d);
+  private wheel(wheelEvent: WheelEvent): void {
+    if (this.playHead(wheelEvent) && sprockets.state.film) { wheelEvent.preventDefault(); this.setOffset(sprockets.state.film.offset_perfs + (wheelEvent.deltaY < 0 ? 1 : -1)); this.render(); return; }
+    const knob = sprockets.online ? this.knobOf(wheelEvent) : null;
+    if (!knob) return;
+    wheelEvent.preventDefault();
+    const step = wheelT(wheelEvent, GAIN);
+    if (step) this.turn(knob.knob, toT(GAIN, knob.track.gain_db) + step);
   }
 
   /** Paints each frame while the tab shows: the timecode, the lamps, the bars and the countdown. */
   private paint(): void {
-    const s = sprockets.s, on = sprockets.online;
-    const sod = sprockets.sodNow();
-    const tc = this.el.querySelector<HTMLElement>('[data-lb-tc]');
-    const label = tcLabel(sod, s.fps);
-    if (tc && tc.dataset.shown !== label) { tc.dataset.shown = label; tc.innerHTML = dotMatrix(label); }
-    const cut = this.el.querySelector<HTMLElement>('[data-lb-cut]');
-    if (cut) putText(cut, on ? mmss(s.chunk_s - ((sod / 48000) % s.chunk_s)) : '--:--');
+    const state = sprockets.state, on = sprockets.online;
+    const samplesOfDay = sprockets.samplesOfDayNow();
+    const timecodeScreen = this.element.querySelector<HTMLElement>('[data-lb-tc]');
+    const label = timecodeLabel(samplesOfDay, state.fps);
+    if (timecodeScreen && timecodeScreen.dataset.shown !== label) { timecodeScreen.dataset.shown = label; timecodeScreen.innerHTML = dotMatrix(label); }
+    const cut = this.element.querySelector<HTMLElement>('[data-lb-cut]');
+    if (cut) putText(cut, on ? mmss(state.chunk_s - ((samplesOfDay / 48000) % state.chunk_s)) : '--:--');
     // The cue marks in the corner of the countdown, as a projectionist sees them: the motor cue at 8 s, the changeover at 1 s.
-    const left = s.chunk_s - ((sod / 48000) % s.chunk_s);
-    this.el.querySelectorAll<HTMLElement>('[data-lb-burn]').forEach((b) => b.classList.toggle('on', on && left <= +b.dataset.lbBurn!));
-    const free = this.el.querySelector<HTMLElement>('[data-lb-free]');
-    if (free) putText(free, on && s.free_hours != null ? `${s.free_hours} h free` : '');
-    const roll = s.state === 'roll';
-    const lamps: Record<string, Record<string, boolean>> = { TRANSPORT: { lock: s.lock, wait: s.state === 'wait', roll } };
-    for (const t of s.tracks) lamps[`TRK${t.n}`] = { arm: t.arm, scratch: t.scratch, rec: roll && t.arm };
-    this.el.querySelectorAll<HTMLElement>('[data-lb]').forEach((m) => {
-      const l = lamps[m.dataset.lb!] ?? {};
-      m.querySelectorAll<HTMLElement>('[data-ir-lamp]').forEach((e) => e.classList.toggle('lit', on && !!l[e.dataset.irLamp!]));
+    const left = state.chunk_s - ((samplesOfDay / 48000) % state.chunk_s);
+    this.element.querySelectorAll<HTMLElement>('[data-lb-burn]').forEach((burn) => burn.classList.toggle('on', on && left <= +burn.dataset.lbBurn!));
+    const free = this.element.querySelector<HTMLElement>('[data-lb-free]');
+    if (free) putText(free, on && state.free_hours != null ? `${state.free_hours} h free` : '');
+    const roll = state.state === 'roll';
+    const lamps: Record<string, Record<string, boolean>> = { TRANSPORT: { lock: state.lock, wait: state.state === 'wait', roll } };
+    for (const track of state.tracks) lamps[`TRK${track.n}`] = { arm: track.arm, scratch: track.scratch, rec: roll && track.arm };
+    this.element.querySelectorAll<HTMLElement>('[data-lb]').forEach((module) => {
+      const lit = lamps[module.dataset.lb!] ?? {};
+      module.querySelectorAll<HTMLElement>('[data-ir-lamp]').forEach((lamp) => lamp.classList.toggle('lit', on && !!lit[lamp.dataset.irLamp!]));
     });
-    // The square VU of each M411: the RMS of the track, 0 VU = −18 dBFS (the needle has its own ballistics, square-vu.ts).
-    for (const t of s.tracks) {
-      const nd = this.el.querySelector(`[data-lb-vu="${t.n}"] .ir-vusq-needle`);
-      if (nd) moveDial(nd, on && typeof t.rms === 'number' && t.rms > -100 ? t.rms + 18 : -60);
+    // The square VU of each M411: the RMS (Root Mean Square) of the track, 0 VU = −18 decibels full scale (the needle has its own ballistics, square-vu.ts).
+    for (const track of state.tracks) {
+      const needle = this.element.querySelector(`[data-lb-vu="${track.n}"] .ir-vusq-needle`);
+      if (needle) moveDial(needle, on && typeof track.rms === 'number' && track.rms > -100 ? track.rms + 18 : -60);
     }
-    const fin = s.film?.in ?? [], fout = s.film?.out ?? [];
-    this.heads?.[0].render(on ? { peak: fin, rms: fin } : null);
-    this.heads?.[1].render(on ? { peak: fout, rms: fout } : null);
+    const inputLevels = state.film?.in ?? [], outputLevels = state.film?.out ?? [];
+    this.heads?.[0].render(on ? { peak: inputLevels, rms: inputLevels } : null);
+    this.heads?.[1].render(on ? { peak: outputLevels, rms: outputLevels } : null);
     // The bars are drawn on their first frame: stretched one time to fill their row.
     if (this.heads && !this.headsFit) {
-      const v = this.el.querySelectorAll('.lb-heads-row svg');
-      v.forEach((x) => x.setAttribute('preserveAspectRatio', 'none'));
-      this.headsFit = v.length > 0;
+      const rows = this.element.querySelectorAll('.lb-heads-row svg');
+      rows.forEach((row) => row.setAttribute('preserveAspectRatio', 'none'));
+      this.headsFit = rows.length > 0;
     }
-    // The film: on each answer from the Tap, or one time when it is drawn again (its motion is CSS loops).
-    const filmEl = this.el.querySelector<HTMLElement>('.film-face');
-    if (filmEl && (sprockets.stamp !== this.filmStamp || filmEl !== this.filmDrawn)) {
+    // The film: on each answer from the Tap, or one time when it is drawn again (its motion is CSS (Cascading Style Sheets) loops).
+    const filmElement = this.element.querySelector<HTMLElement>('.film-face');
+    if (filmElement && (sprockets.stamp !== this.filmStamp || filmElement !== this.filmDrawn)) {
       this.filmStamp = sprockets.stamp;
-      this.filmDrawn = filmEl;
-      this.trace.paint(filmEl, sprockets.perfsNow(), on);
+      this.filmDrawn = filmElement;
+      this.trace.paint(filmElement, sprockets.perforationsNow(), on);
     }
     // The tiny meters: −60 … 0 dBFS.
-    const h = (db: number | undefined) => `${Math.max(0, Math.min(100, (((on ? db : -120) ?? -120) + 60) / 60 * 100)).toFixed(0)}%`;
-    this.el.querySelectorAll<HTMLElement>('[data-lb-band]').forEach((band) => {
-      const k = band.dataset.lbBand!, n = +(k.match(/\d+$/)?.[0] ?? 0);
-      const lv = k.startsWith('in') ? s.tracks[n - 1]?.inputs ?? [] : k === 'out' ? s.tracks.map((t) => t.dbfs) : [s.tracks[n - 1]?.dbfs ?? -120];
-      band.querySelectorAll<HTMLElement>('b').forEach((b, c) => putVar(b, '--h', h(lv[c])));
+    const heightOf = (decibels: number | undefined) => `${Math.max(0, Math.min(100, (((on ? decibels : -120) ?? -120) + 60) / 60 * 100)).toFixed(0)}%`;
+    this.element.querySelectorAll<HTMLElement>('[data-lb-band]').forEach((band) => {
+      const bandKey = band.dataset.lbBand!, trackNumber = +(bandKey.match(/\d+$/)?.[0] ?? 0);
+      const levels = bandKey.startsWith('in') ? state.tracks[trackNumber - 1]?.inputs ?? [] : bandKey === 'out' ? state.tracks.map((track) => track.dbfs) : [state.tracks[trackNumber - 1]?.dbfs ?? -120];
+      band.querySelectorAll<HTMLElement>('b').forEach((bar, channel) => putVar(bar, '--h', heightOf(levels[channel])));
     });
   }
 
   /** Gives the Audio Tap call of a SPROCKETS control, for the card that a resting pointer opens (src/app/api-hover.ts). */
-  private apiOf(el: Element): ApiTarget | null {
-    if (!this.el.contains(el)) return null;
-    const h = el as HTMLElement, s = sprockets.s;
-    const module = h.closest('.ir-slot')?.querySelector('[data-lb]')?.getAttribute('aria-label') ?? 'SPROCKETS';
+  private apiOf(hovered: Element): ApiTarget | null {
+    if (!this.element.contains(hovered)) return null;
+    const target = hovered as HTMLElement, state = sprockets.state;
+    const module = target.closest('.ir-slot')?.querySelector('[data-lb]')?.getAttribute('aria-label') ?? 'SPROCKETS';
     const does = 'Ward-Beck SPROCKETS: an M411 a track, record and play heads, captured to Broadcast WAVE, timecoded by the time of day (NTP), a file every 10 minutes with 1 second over';
     const post = (control: string, value: string, range: string, body: Record<string, unknown>, read: string): ApiTarget =>
       ({ module, does, control, value, range, method: 'POST', path: '/api/sprockets', body, read: `/api/sprockets → ${read}` });
-    if (h.matches('select[data-lb-flow]')) { const n = +h.dataset.lbFlow!; return post('input', s.tracks[n - 1]?.label || 'nothing', 'any MXL flow: GET /api/racks/flows', { track: { n, flow: (h as HTMLSelectElement).value || '<flow id>' } }, `tracks[${n - 1}].flow`); }
-    if (h.matches('select[data-lb-ch]')) { const n = +h.dataset.lbCh!; return post('channel', String(s.tracks[n - 1]?.ch ?? 0), '0 (mono sum) | 1 …', { track: { n, ch: s.tracks[n - 1]?.ch ?? 0 } }, `tracks[${n - 1}].ch`); }
-    if (h.matches('input[data-lb-tcin]')) { const k = h.dataset.lbTcin!; return post(k.toUpperCase(), (s as any)[k] || 'none', 'HH:MM:SS:FF | ""', { [k]: (s as any)[k] || 'HH:MM:SS:FF' }, k); }
-    if (h.matches('select[data-lb-bin]')) return post('BIN', s.folder, 'a path ("" = the default): a folder per day in it; the choices in folders', { folder: s.folder }, 'folder');
-    const m = h.dataset.irMod, key = h.dataset.irKey;
-    if (!m || !key) return null;
-    const trk = /^TRK(\d)$/.exec(m);
-    if (trk) {
-      const n = +trk[1], t = s.tracks[n - 1]!;
-      if (key === 'gain_db') return post('GAIN', `${dB(t.gain_db)} dB`, '−20 … +20 dB', { track: { n, gain_db: t.gain_db } }, `tracks[${n - 1}].gain_db`);
-      if (key === 'arm' || key === 'scratch') return post(key.toUpperCase(), String(t[key]), 'true | false', { track: { n, [key]: !t[key] } }, `tracks[${n - 1}].${key}`);
+    if (target.matches('select[data-lb-flow]')) { const trackNumber = +target.dataset.lbFlow!; return post('input', state.tracks[trackNumber - 1]?.label || 'nothing', 'any MXL flow: GET /api/racks/flows', { track: { n: trackNumber, flow: (target as HTMLSelectElement).value || '<flow id>' } }, `tracks[${trackNumber - 1}].flow`); }
+    if (target.matches('select[data-lb-ch]')) { const trackNumber = +target.dataset.lbCh!; return post('channel', String(state.tracks[trackNumber - 1]?.ch ?? 0), '0 (mono sum) | 1 …', { track: { n: trackNumber, ch: state.tracks[trackNumber - 1]?.ch ?? 0 } }, `tracks[${trackNumber - 1}].ch`); }
+    if (target.matches('input[data-lb-tcin]')) { const side = target.dataset.lbTcin!; return post(side.toUpperCase(), (state as any)[side] || 'none', 'HH:MM:SS:FF | ""', { [side]: (state as any)[side] || 'HH:MM:SS:FF' }, side); }
+    if (target.matches('select[data-lb-bin]')) return post('BIN', state.folder, 'a path ("" = the default): a folder per day in it; the choices in folders', { folder: state.folder }, 'folder');
+    const moduleId = target.dataset.irMod, key = target.dataset.irKey;
+    if (!moduleId || !key) return null;
+    const trackMatch = /^TRK(\d)$/.exec(moduleId);
+    if (trackMatch) {
+      const trackNumber = +trackMatch[1], track = state.tracks[trackNumber - 1]!;
+      if (key === 'gain_db') return post('GAIN', `${signedDecibels(track.gain_db)} dB`, '−20 … +20 dB', { track: { n: trackNumber, gain_db: track.gain_db } }, `tracks[${trackNumber - 1}].gain_db`);
+      if (key === 'arm' || key === 'scratch') return post(key.toUpperCase(), String(track[key]), 'true | false', { track: { n: trackNumber, [key]: !track[key] } }, `tracks[${trackNumber - 1}].${key}`);
     }
-    if (m === 'TRANSPORT') {
-      if (key === 'capture') return post('ENABLE CAPTURE', String(s.capture), 'true | false', { capture: !s.capture }, 'capture, state');
-      if (key === 'fps') return post('frame rate', s.fps, FPS.join(' | '), { fps: FPS[+(h.dataset.irVal ?? 0)] }, 'fps');
-      if (key === 'in' || key === 'out') return post(key.toUpperCase(), s[key] || 'none', 'HH:MM:SS:FF | ""', { [key]: s[key] ? '' : 'HH:MM:SS:FF' }, key);
+    if (moduleId === 'TRANSPORT') {
+      if (key === 'capture') return post('ENABLE CAPTURE', String(state.capture), 'true | false', { capture: !state.capture }, 'capture, state');
+      if (key === 'fps') return post('frame rate', state.fps, FRAME_RATES.join(' | '), { fps: FRAME_RATES[+(target.dataset.irVal ?? 0)] }, 'fps');
+      if (key === 'in' || key === 'out') return post(key.toUpperCase(), state[key] || 'none', 'HH:MM:SS:FF | ""', { [key]: state[key] ? '' : 'HH:MM:SS:FF' }, key);
     }
     return null;
   }
