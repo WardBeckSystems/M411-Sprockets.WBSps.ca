@@ -22,6 +22,8 @@ impl Plugin for SprocketsPlugin {
     fn get(&self, path: &str, _query: &str) -> Option<RouteResult> {
         match path {
             "/api/sprockets" => Some(Ok(json_reply(&crate::status()))),
+            // what each master is made of, every source with its SDP, place in space and time, and the ANC data (the flux capacitor's list)
+            "/api/mixmanifest" => Some(Ok(json_reply(&serde_json::json!({"masters": wbs_rackio::manifest::manifest_json(&wbs_rackio::manifest::snapshot()), "anc": wbs_rackio::manifest::anc_snapshot()})))),
             _ => None,
         }
     }

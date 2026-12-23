@@ -24,7 +24,7 @@ pub(super) fn save() {
     let saved = json!({
         "tracks": sprockets.tracks.iter().map(|track| json!({"flow": track.flow, "ch": track.channel, "gain_db": track.gain_decibels, "lo_db": track.low_decibels, "hi_db": track.high_decibels, "gap_db": track.gap_decibels, "scratch": track.scratch, "arm": track.arm})).collect::<Vec<_>>(),
         "in": sprockets.timecode_in.map(|samples_of_day| timecode_label(samples_of_day, &sprockets.frame_rate)), "out": sprockets.timecode_out.map(|samples_of_day| timecode_label(samples_of_day, &sprockets.frame_rate)),
-        "fps": sprockets.frame_rate, "folder": sprockets.folder, "recent": sprockets.recent,
+        "fps": sprockets.frame_rate, "follow_mix": sprockets.follow_mix, "folder": sprockets.folder, "recent": sprockets.recent,
         "film": {"input": sprockets.film.input, "offset_perfs": sprockets.film.offset_perforations},
     });
     drop(sprockets);
@@ -40,6 +40,7 @@ pub(super) fn restore() {
     let Ok(text) = std::fs::read_to_string(file()) else { return };
     let Ok(saved) = serde_json::from_str::<Value>(&text) else { return };
     let mut sprockets = lock(state());
+    if let Some(follow) = saved.get("follow_mix").and_then(Value::as_bool) { sprockets.follow_mix = follow; }
     if let Some(text) = saved.get("fps").and_then(Value::as_str).filter(|text| FRAME_RATES.contains(text)) { sprockets.frame_rate = text.to_string(); }
     if let Some(text) = saved.get("folder").and_then(Value::as_str).filter(|text| !text.is_empty()) { sprockets.folder = text.to_string(); }
     if let Some(recent) = saved.get("recent").and_then(Value::as_array) {

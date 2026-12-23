@@ -1,0 +1,124 @@
+// Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
+//! What SPROCKETS records by default, and the sidecar of each file.
+//!
+//! Why: the user asked for it (user, 2026-12-22: "I want to be able to see ... all the channels that make up the master M1 M2", "this is what should be
+//! routed to the sprockets by defaults", "the things and where they are in space ... in time ... with a full SDP and ANC data on what is in there and what
+//! is made of as a side car when recording").
+//!
+//! - `follow_mix`: with it on (the default) and no track picked by hand, a capture records the masters M1 and M2 and every source that sums into them,
+//!   one track each, from `wbs_rackio::manifest`. A track picked by hand is never overwritten, unless FOLLOW MIX is switched on again.
+//! - The sidecar: each recorded file `<name>.wav` gets `<name>.wav.json` beside it: the start (time code and samples), the tracks, the masters with every
+//!   source (its SDP (Session Description Protocol), its place in space (pan) and time (delay)) and the ANC (ancillary) data that rides with the mix.
+
+use super::{Sprockets, Track, MOST_TRACKS};
+use serde_json::{json, Value};
+use std::path::Path;
+use wbs_rackio::manifest::{anc_snapshot, manifest_json, snapshot, source_sdp, MixSource};
+
+/// Gives the flows to record, in order: each master's own flow, then the sources of the masters, each once. Each is `(flow, label)`.
+pub(super) fn default_flows() -> Vec<(String, String)> {
+    let mut flows: Vec<(String, String)> = Vec::new();
+    let mut add = |flow: &str, label: String| {
+        if !flow.is_empty() && !flows.iter().any(|(existing, _)| existing == flow) {
+            flows.push((flow.to_string(), label));
+        }
+    };
+    let masters = snapshot();
+    for manifest in &masters {
+        add(&manifest.flow, format!("{} {}", manifest.master, manifest.label));
+    }
+    for manifest in &masters {
+        for source in &manifest.sources {
+            add(&source.flow, source.label.clone());
+        }
+    }
+    flows.truncate(MOST_TRACKS);
+    flows
+}
+
+/// Puts the default flows on the tracks, armed, each the mono sum of its flow. Gives how many tracks it set.
+///
+/// Why: `follow_mix`. It sets nothing when there is nothing to follow.
+pub(super) fn follow_mix(sprockets: &mut Sprockets) -> usize {
+    let flows = default_flows();
+    if flows.is_empty() {
+        return 0;
+    }
+    let blank = Track { flow: String::new(), label: String::new(), channel: 0, gain_decibels: 0.0, low_decibels: 0.0, high_decibels: 0.0, gap_decibels: 0.0, scratch: false, arm: false, peak: 0.0, rms: 0.0, inputs: Vec::new() };
+    sprockets.tracks.resize(flows.len().max(sprockets.tracks.len()).clamp(1, MOST_TRACKS), blank);
+    sprockets.film.tracks = sprockets.tracks.len();
+    for (track_index, track) in sprockets.tracks.iter_mut().enumerate() {
+        match flows.get(track_index) {
+            Some((flow, label)) => (track.flow, track.label, track.channel, track.arm) = (flow.clone(), label.clone(), 0, true),
+            None => track.arm = false,
+        }
+    }
+    sprockets.dirty = true;
+    flows.len()
+}
+
+/// True when no track has a flow: nothing was picked by hand.
+pub(super) fn tracks_are_blank(sprockets: &Sprockets) -> bool {
+    sprockets.tracks.iter().all(|track| track.flow.is_empty())
+}
+
+/// Gives the sidecar of a file as JSON (JavaScript Object Notation).
+pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, start_sample: u64, tracks: &[usize]) -> Value {
+    let masters = snapshot();
+    let find_source = |flow: &str| -> Option<MixSource> { masters.iter().flat_map(|manifest| manifest.sources.iter()).find(|source| source.flow == flow).cloned() };
+    let recorded: Vec<Value> = tracks
+        .iter()
+        .map(|&track_index| {
+            let track = &sprockets.tracks[track_index];
+            let source = find_source(&track.flow).or_else(|| {
+                masters.iter().find(|manifest| manifest.flow == track.flow).map(|manifest| MixSource {
+                    flow: manifest.flow.clone(), label: manifest.label.clone(), owner: manifest.master.clone(), view: String::new(), level_decibels: 0.0, channels: 2, rate_hertz: 48_000, pan: None, delay_samples: None,
+                })
+            });
+            json!({
+                "n": track_index + 1, "flow": track.flow, "label": track.label, "channel": track.channel, "gain_db": track.gain_decibels, "scratch": track.scratch,
+                "member_of": masters.iter().filter(|manifest| manifest.sources.iter().any(|candidate| candidate.flow == track.flow)).map(|manifest| manifest.master.clone()).collect::<Vec<_>>(),
+                "is_master": masters.iter().find(|manifest| manifest.flow == track.flow).map(|manifest| manifest.master.clone()),
+                "pan": source.as_ref().and_then(|found| found.pan), "delay_samples": source.as_ref().and_then(|found| found.delay_samples),
+                "sdp": source.as_ref().map(source_sdp),
+            })
+        })
+        .collect();
+    json!({
+        "schema": "wbs-sprockets-sidecar/1",
+        "file": file_name,
+        "start": {"timecode_utc": timecode, "timecode_rate": sprockets.frame_rate, "sample_since_unix_epoch": start_sample, "rate_hertz": super::RATE},
+        "tracks": recorded,
+        "masters": manifest_json(&masters),
+        "anc": anc_snapshot(),
+        "follow_mix": sprockets.follow_mix,
+    })
+}
+
+/// Writes the sidecar of the file at `path` beside it (`<name>.wav.json`). Why: `open_file` calls it when a file opens. A failure is told in the log only.
+pub(super) fn write_sidecar(path: &Path, sidecar_json: &Value) {
+    let mut text = path.as_os_str().to_owned();
+    text.push(".json");
+    if let Err(error) = std::fs::write(&text, serde_json::to_string_pretty(sidecar_json).unwrap_or_default()) {
+        wbs_log::warn("sprockets", &format!("could not write the sidecar {}: {error}", Path::new(&text).display()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wbs_rackio::manifest::{register, MixManifest};
+
+    #[test]
+    fn the_default_flows_are_the_masters_then_their_sources_each_once() {
+        let source = |flow: &str| MixSource { flow: flow.into(), label: flow.into(), owner: "M457".into(), view: "premix".into(), level_decibels: 0.0, channels: 1, rate_hertz: 48_000, pan: None, delay_samples: None };
+        register("sprockets-test", move || vec![
+            MixManifest { master: "T1".into(), flow: "t1-out".into(), label: "ONE".into(), sources: vec![source("mic"), source("line")] },
+            MixManifest { master: "T2".into(), flow: "t2-out".into(), label: "TWO".into(), sources: vec![source("mic")] },
+        ]);
+        let flows: Vec<String> = default_flows().into_iter().map(|(flow, _)| flow).collect();
+        let at = |name: &str| flows.iter().position(|flow| flow == name).unwrap();
+        assert!(at("t1-out") < at("mic") && at("t2-out") < at("mic") && at("mic") < at("line"));
+        assert_eq!(flows.iter().filter(|flow| *flow == "mic").count(), 1);
+    }
+}

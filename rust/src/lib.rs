@@ -47,6 +47,7 @@ mod broadcast_wave;
 mod dsp;
 mod engine;
 mod folders;
+mod mix_follow;
 mod plugin;
 mod store;
 mod timecode;
@@ -149,6 +150,8 @@ struct Sprockets {
     errors: Vec<String>,
     dirty: bool,
     film: Film,
+    /// FOLLOW MIX: a capture records the masters and everything that sums into them, when no track was picked by hand.
+    follow_mix: bool,
 }
 
 /// The FILM: magnetic film (full-coat, sepmag) that moves past a RECORD head and a PLAY head. What comes in at the
@@ -245,6 +248,7 @@ impl Sprockets {
             files: VecDeque::new(),
             errors: Vec::new(),
             dirty: true,
+            follow_mix: true,
             film: Film { input: String::new(), input_label: String::new(), offset_perforations: 24, input_peaks: Vec::new(), output_peaks: Vec::new(), perforations_run: 0.0, tracks: FILM_CHANNELS },
         }
     }
@@ -293,7 +297,7 @@ impl Sprockets {
                 "n": track_index + 1, "flow": track.flow, "label": track.label, "ch": track.channel, "gain_db": track.gain_decibels, "lo_db": track.low_decibels, "hi_db": track.high_decibels, "gap_db": track.gap_decibels,
                 "scratch": track.scratch, "arm": track.arm, "dbfs": decibels_full_scale(track.peak), "rms": decibels_full_scale(track.rms), "inputs": track.inputs.iter().map(|peak| decibels_full_scale(*peak)).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
-            "capture": self.mode != Mode::Off,
+            "capture": self.mode != Mode::Off, "follow_mix": self.follow_mix,
             "state": match self.mode { Mode::Off => "off", Mode::Wait => "wait", Mode::Roll => "roll" },
             "in": self.timecode_in.map(|samples_of_day| timecode_label(samples_of_day, &self.frame_rate)).unwrap_or_default(),
             "out": self.timecode_out.map(|samples_of_day| timecode_label(samples_of_day, &self.frame_rate)).unwrap_or_default(),
@@ -453,8 +457,21 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
         let text = value.as_str().unwrap_or_default().trim().to_string();
         set_folder(&mut sprockets, &text);
     }
+    if let Some(value) = changes.get("follow_mix") {
+        sprockets.follow_mix = wbs_pyshim::truthy(value);
+        // switched on: the masters and their sources take the tracks now, over what was picked
+        if sprockets.follow_mix {
+            let set = mix_follow::follow_mix(&mut sprockets);
+            wbs_log::info("sprockets", &format!("FOLLOW MIX: {set} tracks"));
+        }
+    }
     if let Some(value) = changes.get("capture") {
         let on = wbs_pyshim::truthy(value);
+        // a capture with FOLLOW MIX on and no track picked by hand records the mix
+        if on && sprockets.follow_mix && mix_follow::tracks_are_blank(&sprockets) {
+            let set = mix_follow::follow_mix(&mut sprockets);
+            wbs_log::info("sprockets", &format!("FOLLOW MIX: {set} tracks"));
+        }
         sprockets.mode = match (on, sprockets.timecode_in) { (false, _) => Mode::Off, (true, Some(_)) => Mode::Wait, (true, None) => Mode::Roll };
         sprockets.errors.clear();
         wbs_log::info("sprockets", if on { "ENABLE CAPTURE" } else { "capture off" });
@@ -515,6 +532,7 @@ mod tests {
         Sprockets {
             tracks: Vec::new(), mode: Mode::Off, timecode_in: None, timecode_out: None, frame_rate: real_state.frame_rate.clone(), folder: String::new(), recent: Vec::new(),
             now: 0, samples_of_day: 0, synced: false, time_protocol_offset: String::new(), files: VecDeque::new(), errors: Vec::new(), dirty: false,
+            follow_mix: false,
             film: Film { input: String::new(), input_label: String::new(), offset_perforations: 0, input_peaks: Vec::new(), output_peaks: Vec::new(), perforations_run: 0.0, tracks: 1 },
         }
     }

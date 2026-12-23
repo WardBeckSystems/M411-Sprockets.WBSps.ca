@@ -102,6 +102,7 @@ fn open_file(sprockets: &mut Sprockets, commands: &Sender<Command>, id: u64, sta
         copy += 1;
     }
     let (header, size_at) = broadcast_wave_header(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE);
+    super::mix_follow::write_sidecar(&path, &super::mix_follow::sidecar(sprockets, &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), &timecode, start_sample, &tracks));
     let _ = commands.send(Command::Open { id, path: path.clone(), header, size_at });
     let path_text = path.to_string_lossy().into_owned();
     sprockets.files.push_front(FileRow { path: path_text.clone(), timecode, tracks: tracks.len(), samples: 0, open: true });
