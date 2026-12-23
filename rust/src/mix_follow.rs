@@ -121,4 +121,30 @@ mod tests {
         assert!(at("t1-out") < at("mic") && at("t2-out") < at("mic") && at("mic") < at("line"));
         assert_eq!(flows.iter().filter(|flow| *flow == "mic").count(), 1);
     }
+
+    #[test]
+    fn a_recorded_file_gets_a_sidecar_with_sdp_place_time_and_anc() {
+        use wbs_rackio::manifest::{register_places, Placed};
+        let source = MixSource { flow: "side-mic".into(), label: "SIDE MIC".into(), owner: "FADERS".into(), view: "faders".into(), level_decibels: -3.0, channels: 1, rate_hertz: 48_000, pan: None, delay_samples: None };
+        register("sidecar-test", move || vec![MixManifest { master: "S1".into(), flow: "s1-out".into(), label: "S ONE".into(), sources: vec![source.clone()] }]);
+        register_places("sidecar-test", || vec![Placed { flow: "side-mic".into(), across: 0.25, ahead: 0.5, delay_seconds: Some(0.02) }]);
+        wbs_rackio::manifest::register_anc("sidecar-test", || json!({"tc": true}));
+        let mut sprockets = Sprockets::fresh();
+        sprockets.tracks[0].flow = "side-mic".into();
+        sprockets.tracks[0].arm = true;
+        let sidecar_json = sidecar(&sprockets, "take.wav", "01:02:03:04", 123, &[0]);
+        let track = &sidecar_json["tracks"][0];
+        assert_eq!(track["member_of"], json!(["S1"]));
+        assert_eq!(track["pan"], json!(0.25));
+        assert_eq!(track["delay_samples"], json!(960));
+        assert!(track["sdp"].as_str().unwrap().contains("a=x-wbs-mxl-flow:side-mic"));
+        assert_eq!(sidecar_json["anc"]["sidecar-test"]["tc"], json!(true));
+        let folder = std::env::temp_dir().join(format!("wbs-sidecar-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let wave = folder.join("take.wav");
+        write_sidecar(&wave, &sidecar_json);
+        let read_back: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("take.wav.json")).unwrap()).unwrap();
+        assert_eq!(read_back["schema"], json!("wbs-sprockets-sidecar/1"));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }
