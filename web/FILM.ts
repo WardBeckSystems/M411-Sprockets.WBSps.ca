@@ -99,17 +99,18 @@ function sprocket(horizontal: number, vertical: number, radius: number, teeth: n
     <rect x="-1.5" y="${-radius * 0.95}" width="3" height="${radius * 0.4}" fill="#1e293b"/></g><circle r="${radius * 0.18}" fill="#e2e8f0"/></g>`;
 }
 /** The radius of a reel and of the oxide pack on it, and the places of the two reels, in the units of the transport. */
-const REEL_RADIUS = 110, PACK_RADIUS = 86, SUPPLY_HORIZONTAL = -60, TAKE_UP_HORIZONTAL = 980, REEL_VERTICAL = 148;
+// drawn at a radius of 110 and scaled up to fill the transport's height (user, 2026-12-24: "the supply and takeup need to be larger")
+const DRAWN_RADIUS = 110, REEL_RADIUS = 142, PACK_RADIUS = 111, SUPPLY_HORIZONTAL = -37, TAKE_UP_HORIZONTAL = 957, REEL_VERTICAL = 150;
 /**
  * Gives a silver reel with four round holes, its oxide pack behind it and its label (user, 2026-12-23: "bigger silver
  * reels with the 4 hols like thesa"). The oxide shows round the rim of each hole.
  */
 function reel(horizontal: number, label: string, spin: string): string {
   const holes = [0, 90, 180, 270].map((angle) => `<circle cy="-64" r="25" class="film-reel-hole" transform="rotate(${angle})"/>`).join('');
-  return `<g transform="translate(${horizontal} ${REEL_VERTICAL})"><g data-film-spin="${spin}" style="--turn:${turn(PACK_RADIUS)}">
-    <circle r="${REEL_RADIUS}" fill="url(#film-reel)" stroke="#8a8f96" stroke-width="2.5"/><circle r="${REEL_RADIUS - 6}" fill="none" stroke="#f1f3f5" stroke-opacity="0.6"/>${holes}
-    <circle r="22" fill="url(#film-reel)" stroke="#6b7077" stroke-width="1.5"/><circle r="8" fill="#1e293b"/><circle cx="-13" cy="8" r="3" fill="#4b5057"/><circle cx="13" cy="8" r="3" fill="#4b5057"/></g>
-    <text y="${REEL_RADIUS + 20}" class="film-lbl">${label}</text></g>`;
+  return `<g transform="translate(${horizontal} ${REEL_VERTICAL})"><g transform="scale(${(REEL_RADIUS / DRAWN_RADIUS).toFixed(4)})"><g data-film-spin="${spin}" style="--turn:${turn(PACK_RADIUS)}">
+    <circle r="${DRAWN_RADIUS}" fill="url(#film-reel)" stroke="#8a8f96" stroke-width="2.5"/><circle r="${DRAWN_RADIUS - 6}" fill="none" stroke="#f1f3f5" stroke-opacity="0.6"/>${holes}
+    <circle r="22" fill="url(#film-reel)" stroke="#6b7077" stroke-width="1.5"/><circle r="8" fill="#1e293b"/><circle cx="-13" cy="8" r="3" fill="#4b5057"/><circle cx="13" cy="8" r="3" fill="#4b5057"/></g></g>
+    <text y="${REEL_RADIUS - 14}" class="film-lbl film-reel-lbl">${label}</text></g>`;
 }
 /** Gives a roller that the film turns the other way (the film goes under it), with a mark on its face so that the turn shows. */
 const roller = (horizontal: number, vertical: number, label?: string) =>
@@ -191,7 +192,7 @@ function transportSvg(film: Film): string {
       <linearGradient id="film-oxide" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c3a21"/><stop offset="0.5" stop-color="#7c4d2b"/><stop offset="1" stop-color="#4a2e19"/></linearGradient>
       <linearGradient id="film-head" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#334155"/><stop offset="0.5" stop-color="#64748b"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
     </defs>
-    <text x="20" y="26" class="film-title">${film.format === 'WIDE' ? 'WIDE-BANDWIDTH' : `${escapeHtml(film.format)}MM`} FULL-COAT · ${+film.ips.toFixed(1)} IPS @ ${film.film_fps} FPS · ${film.tracks}-TRACK TAP HEAD</text>
+    <text x="48" y="26" class="film-title">${film.format === 'WIDE' ? 'WIDE-BANDWIDTH' : `${escapeHtml(film.format)}MM`} FULL-COAT · ${+film.ips.toFixed(1)} IPS @ ${film.film_fps} FPS · ${film.tracks}-TRACK TAP HEAD</text>
     <path d="${path}" fill="none" stroke="#7c4d2b" stroke-width="7" stroke-linejoin="round"/>
     <path d="${path}" fill="none" stroke="#fde68a" stroke-width="2" stroke-dasharray="3 6" data-film-perfs class="film-perfs"/>
     ${reel(SUPPLY_HORIZONTAL, 'SUPPLY', 'reel')}${reel(TAKE_UP_HORIZONTAL, 'TAKE-UP', 'reel')}

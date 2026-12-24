@@ -169,3 +169,5 @@
 .lb-mod .film-v-coat { fill: #b07442; }
 .lb-mod .film-mag path { fill: none; stroke: #3a1a06; stroke-width: 1.2; stroke-linecap: butt; }
 .lb-mod .film-v-lbl { font: 600 8px 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: 0.9px; fill: #e6e8ea; }
+/* SUPPLY and TAKE-UP are lettered on their reels, which fill the height */
+.film-lbl.film-reel-lbl { fill: #2b3038; }
