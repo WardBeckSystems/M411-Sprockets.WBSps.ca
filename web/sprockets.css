@@ -154,6 +154,8 @@
 .lb-mod .film-face .film-perfs { animation: film-dash var(--film-perf, 0.01s) linear infinite; }
 .lb-mod .film-face [data-film-perfrow] { animation: film-perfrow calc(var(--film-perf, 0.01s) * 2) linear infinite; }
 .lb-mod .film-face [data-film-tc] { animation: film-pilot calc(var(--film-perf, 0.01s) * 4) linear infinite; }
+/* still while the rack loads, or while the view is parked: these run on the main thread */
+.rack-revealing .lb-mod .film-face *, .xtm-parked .lb-mod .film-face * { animation-play-state: paused !important; }
 @keyframes film-spin { to { transform: rotate(360deg); } }
 @keyframes film-dash { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -9; } }
 @keyframes film-perfrow { from { transform: translateX(-18px); } to { transform: translateX(0); } }
