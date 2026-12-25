@@ -14,6 +14,7 @@ Sprockets.WBSps.ca holds SPROCKETS, the recorder and player of the Ward-Beck XTM
 - It is a sprocketed magnetic-film machine (full-coat, sepmag) with an M411 transcription amplifier for each track,
   a RECORD head and a PLAY head.
 - It captures to Broadcast WAVE files that are locked to timecode and cut each ten minutes.
+- The XTM shows it under **RECORDING → SPROCKETS**.
 - It has two tabs: SPROCKETS (FILM, TRANSPORT and HEADS), then MAG WRITER (the M411 tracks).
 - Each face shows the model number M411. The name at its foot tells them apart.
 
@@ -154,6 +155,9 @@ POST /api/sprockets   {track: {n, flow?, ch?: 0 (mono sum) | 1…, gain_db?: -20
                       {in: "HH:MM:SS:FF" | ""} · {out: …} · {fps: "24"|"25"|"29.97"|"30"|"100"} · {folder: path | ""}
 ```
 
+- `n` is the number of a track, 1 … the number of tracks (8 at the start, max. 64).
+- `{follow_mix: bool}` is also a POST field, and `GET` gives `follow_mix` (default `true`). See [Follow mix](#follow-mix).
+- `GET /api/mixmanifest` gives `{masters, anc}`: each master with its sources, and the ANC (ancillary) data.
 - The Tap keeps the settings in `sprockets.json` beside its log. A restart never switches capture on.
 - The parameters `sprockets/…` (CAPTURE, FPS, IN, OUT and the first eight M411 tracks) go to IS-07, IS-12, the API
   card and LOGIC.
@@ -208,7 +212,7 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 ### Face
 
 <details>
-<summary>32 exports</summary>
+<summary>33 exports</summary>
 
 | Export | File | What it is |
 |---|---|---|
@@ -216,6 +220,7 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 | `const SHOWN_PERFORATIONS_A_SECOND` | [web/FILM.ts](web/FILM.ts) | The maximum shown speed of the motion, in perforations a second. |
 | `const shownScale` | [web/FILM.ts](web/FILM.ts) | Gives the shown speed divided by the real speed (≤ 1). |
 | `const RECORD_HEAD_LEFT` | [web/FILM.ts](web/FILM.ts) | The horizontal position of the RECORD head in the front view. |
+| `const STRIP_LEFT` | [web/FILM.ts](web/FILM.ts) | The ends of the strip in the front view, far past its view box, so that the film runs from edge to edge of a module of any width. |
 | `const VIEWER_RADIUS` | [web/FILM.ts](web/FILM.ts) | The magnetic tape viewer: its outer radius, the radius of its lens, and the centre of the strip it lies on (y). |
 | `const viewerCentre` | [web/FILM.ts](web/FILM.ts) | Gives the centre (x) of the viewer for the PLAY head at `play`: just right of the head, kept on the film. |
 | `filmFace(state, online)` | [web/FILM.ts](web/FILM.ts) | Gives the face of the FILM (in its module): the transport, the front view, the screens and the format keys. |
@@ -299,7 +304,7 @@ npm install && npx vite
 - **As a face**: the XTM mounts this repo as `Sprockets.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/app.ts`):
 
   ```ts
-  mountLazy(sprocketsStageEl, () => import('../Sprockets.WBSps.ca/web'), (m, el) => new m.SprocketsView(el).build());
+  mountLazy(sprocketsStageElement, () => import('../Sprockets.WBSps.ca/web'), (loaded, element) => new loaded.SprocketsView(element).build());
   ```
 - **Licence**: Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Keep the notices. Ward-Beck Systems is a trademark; the licence does not cover the name.
 <!-- /made:reuse -->
@@ -314,6 +319,47 @@ node tools/module-test.mjs Sprockets.WBSps.ca
 ```
 <!-- /made:test -->
 
+## Follow mix
+
+With `follow_mix` on and no track set by hand, ENABLE CAPTURE fills the tracks: first the flow of each master, then
+each source of the masters, one time each (max. 64). Each of these tracks is armed. The face has no key for
+`follow_mix`. To switch it, use `POST /api/sprockets`.
+
+Each Broadcast WAVE file gets a sidecar file `<name>.wav.json` (schema `wbs-sprockets-sidecar/1`). It gives the start
+time, the tracks, the masters with their sources, and the ANC data.
+
+## Install
+
+The plugin is part of the Ward-Beck Audio Tap. To install the Tap, obey its
+[Quick Start](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap#-quick-start).
+The full Tap includes this plugin.
+
+To use a change, commit it here, move the submodule pointer `modules/Sprockets.WBSps.ca` in the Tap, and build the
+Tap (`linux/install.sh` on Linux).
+
+The face is part of the XTM. At [xtm.wbsps.ca](https://xtm.wbsps.ca) you install nothing.
+To make a local build, run these commands in a clone of the XTM with its submodules:
+
+```sh
+npm install
+npm run build
+npm run preview
+```
+
+To publish a change:
+
+1. Commit the change in this repository.
+2. Move the submodule pointer in the XTM.
+3. The owner of the site runs `deploy.sh` in the XTM.
+
+## MIDI 2.0
+
+MIDI (Musical Instrument Digital Interface) 2.0 profile: [midi/README.md](midi/README.md) and
+[midi/profile.json](midi/profile.json). The profile is a **draft**. It is not registered with the MIDI Association.
+It lists CAPTURE, the frame rate, IN, OUT, and GAIN, ARM, SCRATCH and INPUT of the first eight tracks. It does not
+list `follow_mix`. The profile names the bucket CAPTURE (`7D 00 00 0E 01`); the XTM menu name is RECORDING.
+`tools/midi2_profiles.py` in the WBSps.ca workspace writes the two files. Do not edit them by hand.
+
 ## Files
 
 | File | Job |
@@ -324,6 +370,7 @@ node tools/module-test.mjs Sprockets.WBSps.ca
 | `rust/src/broadcast_wave.rs` | The Broadcast WAVE header and the writer thread |
 | `rust/src/engine.rs` | The audio thread: tracks, film, capture and cuts |
 | `rust/src/folders.rs` | Where the bin goes: default, recent and drive folders |
+| `rust/src/mix_follow.rs` | Follow mix and the sidecar file of each recording |
 | `rust/src/store.rs` | The settings in `sprockets.json` |
 | `rust/src/plugin.rs` | The plugin for the Tap host: the route, the devices, the signal path and the parameters |
 | `rust/build.rs` | Writes the plugin's endpoint catalogue |

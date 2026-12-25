@@ -13,8 +13,8 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 | Check | What it checks |
 |---|---|
 | Links | Each link in the Markdown and HTML of this repo resolves. The files are tracked by git. The `#anchors` are on their headings. |
-| `cargo test -p wbs-sprockets` | The devices (eight M411s, the recorder and the film). The folder choices and the recent folders. Timecode labels and parsing at each rate (drop frame too). The date and the Broadcast WAVE header (bext TimeReference). The SCRATCH filter against the data sheet. The shapes of the EQ trims. The POST changes (tracks, IN, rate, film offset, stock, no feedback). Each parameter reads a value. |
-| The XTM, headless, on CAPTURE → SPROCKETS | At least 2 modules, M411 shown, no part outside a module, no script error. |
+| `cargo test -p wbs-sprockets` | The devices (eight M411s, the recorder and the film). The folder choices and the recent folders. Timecode labels and parsing at each rate (drop frame too). The date and the Broadcast WAVE header (bext TimeReference). The SCRATCH filter against the data sheet. The shapes of the EQ trims. The POST changes (tracks, IN, rate, film offset, stock, no feedback). Each parameter reads a value. The default flows of follow mix and the sidecar file. |
+| The XTM, headless, on RECORDING → SPROCKETS | At least 2 modules, M411 shown, no part outside a module, no script error. |
 | `GET /api/sprockets` (only when the Tap answers on :8467) | The keys `tracks`, `state`, `fps`, `tc`, `folder` |
 
 Exit 0: each part passed or was skipped. A failure gives the reason under the summary table. The screenshot is in
@@ -24,7 +24,7 @@ the scratch folder. Add `--external` to check the outside links too.
 
 Start the Audio Tap (`http://localhost:8467`) and open the XTM.
 
-1. Open CAPTURE → SPROCKETS. Make sure that the film moves around the transport with a timecode pilot, with or
+1. Open RECORDING → SPROCKETS. Make sure that the film moves around the transport with a timecode pilot, with or
    without the Tap.
 2. Make sure that the TRANSPORT shows the time of day as timecode and that LOCK is lit while NTP is synchronized.
    Push the rate keys 24 / 25 / 29.97 / 30 / 100.
