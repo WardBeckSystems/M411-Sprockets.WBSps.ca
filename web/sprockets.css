@@ -152,13 +152,16 @@
    the film runs under turn the other way */
 .lb-mod .film-face [data-film-spin] { animation-duration: calc(var(--film-perf, 0.1s) * var(--turn, 20)); }
 .lb-mod .film-face [data-film-ccw] { animation-direction: reverse; }
-.lb-mod .film-face .film-perfs { animation: film-dash var(--film-perf, 0.01s) linear infinite; }
+/* the marks along the film path: a straight run slides one pitch (9), an arc turns by one pitch (FILM.ts --step) */
+.lb-mod .film-face [data-film-perfs="slide"] { animation: film-slide var(--film-perf, 0.01s) linear infinite; }
+.lb-mod .film-face [data-film-perfs="turn"] { transform-origin: 0 0; animation: film-step var(--film-perf, 0.01s) linear infinite; }
 .lb-mod .film-face [data-film-perfrow] { animation: film-perfrow calc(var(--film-perf, 0.01s) * 2) linear infinite; }
 .lb-mod .film-face [data-film-tc] { animation: film-pilot calc(var(--film-perf, 0.01s) * 4) linear infinite; }
 /* still while the rack loads, or while the view is parked: these run on the main thread */
 .rack-revealing .lb-mod .film-face *, .xtm-parked .lb-mod .film-face * { animation-play-state: paused !important; }
 @keyframes film-spin { to { transform: rotate(360deg); } }
-@keyframes film-dash { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -9; } }
+@keyframes film-slide { to { transform: translateX(9px); } }
+@keyframes film-step { to { transform: rotate(var(--step)); } }
 @keyframes film-perfrow { from { transform: translateX(-18px); } to { transform: translateX(0); } }
 @keyframes film-pilot { from { transform: translateX(-36px); } to { transform: translateX(0); } }
 /* no little meters by the screws (user, 2026-12-09: "no need for little VU meters near module screws"): the channel
