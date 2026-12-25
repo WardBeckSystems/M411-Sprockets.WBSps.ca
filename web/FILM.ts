@@ -155,13 +155,8 @@ function tangent(fromWheel: Wheel, toWheel: Wheel): [number, number, number, num
   return [fromHorizontal, fromVertical, toHorizontal, toVertical];
 }
 
-/** One piece of the path of the film: a straight run, or the arc on a wheel (angles in radians, clockwise on the screen). */
-type Piece =
-  | { from: [number, number]; to: [number, number] }
-  | { wheel: Wheel; start: number; sweep: number };
-
-/** Gives the path of the film: tangent runs between the wheels, wrapped around each one; and its pieces in order. */
-function filmPath(): { path: string; pieces: Piece[] } {
+/** Gives the path of the film: tangent runs between the wheels, wrapped around each one. */
+function filmPath(): string {
   const fixed = (value: number) => value.toFixed(1);
   const runs = THREADING.slice(1).map((wheel, wheelIndex) => tangent(THREADING[wheelIndex], wheel));
   // Wound on: the film comes off the edge of the supply pack and goes around the take-up pack (user, 2026-12-04: "this
@@ -173,52 +168,22 @@ function filmPath(): { path: string; pieces: Piece[] } {
   };
   const [supplyWheel, takeUpWheel] = [THREADING[0], THREADING[THREADING.length - 1]];
   const supplyStart = onPack(supplyWheel, runs[0][0], runs[0][1], true);
-  const angleOn = ([horizontal, vertical]: Wheel, pointHorizontal: number, pointVertical: number) => Math.atan2(pointVertical - vertical, pointHorizontal - horizontal);
-  const line = ([fromHorizontal, fromVertical, toHorizontal, toVertical]: [number, number, number, number]): Piece => ({ from: [fromHorizontal, fromVertical], to: [toHorizontal, toVertical] });
-  const pieces: Piece[] = [{ wheel: supplyWheel, start: angleOn(supplyWheel, ...supplyStart), sweep: WIND }, line(runs[0])];
   let path = `M ${fixed(supplyStart[0])} ${fixed(supplyStart[1])} A ${fixed(supplyWheel[2])} ${fixed(supplyWheel[2])} 0 1 ${supplyWheel[3] > 0 ? 1 : 0} ${fixed(runs[0][0])} ${fixed(runs[0][1])} L ${fixed(runs[0][2])} ${fixed(runs[0][3])}`;
   for (let runIndex = 1; runIndex < runs.length; runIndex++) {
     const [horizontal, vertical, radius, turn] = THREADING[runIndex];
     const angleIn = Math.atan2(runs[runIndex - 1][3] - vertical, runs[runIndex - 1][2] - horizontal), angleOut = Math.atan2(runs[runIndex][1] - vertical, runs[runIndex][0] - horizontal);
     const sweep = ((turn * (angleOut - angleIn)) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
-    pieces.push({ wheel: THREADING[runIndex], start: angleIn, sweep }, line(runs[runIndex]));
     path += ` A ${fixed(radius)} ${fixed(radius)} 0 ${sweep > Math.PI ? 1 : 0} ${turn > 0 ? 1 : 0} ${fixed(runs[runIndex][0])} ${fixed(runs[runIndex][1])} L ${fixed(runs[runIndex][2])} ${fixed(runs[runIndex][3])}`;
   }
   const last = runs[runs.length - 1], takeUpEnd = onPack(takeUpWheel, last[2], last[3], false);
   path += ` A ${fixed(takeUpWheel[2])} ${fixed(takeUpWheel[2])} 0 1 ${takeUpWheel[3] > 0 ? 1 : 0} ${fixed(takeUpEnd[0])} ${fixed(takeUpEnd[1])}`;
-  pieces.push({ wheel: takeUpWheel, start: angleOn(takeUpWheel, last[2], last[3]), sweep: WIND });
-  return { path, pieces };
-}
-
-/** The length of one perforation mark along the film path of the transport. */
-const PATH_MARK = 3;
-/**
- * Gives the perforation marks of one piece of the film path, in a group that slides (a straight run) or turns (an arc)
- * by one pitch and starts again (sprockets.css).
- *
- * Why: the marks were one dashed path with an animated stroke-dashoffset, which the browser painted again on the main
- * thread in every frame (XTM (Ward-Beck XTM console) #264). A transform animation runs on the compositor.
- */
-function perforationMarks(piece: Piece): string {
-  const dashes = `stroke-dasharray="${PATH_MARK} ${PATH_PITCH - PATH_MARK}"`;
-  // Whole pitches only, so that a mark hardly passes the end of its piece as it moves on by one pitch.
-  const lengthFor = (length: number) => (Math.max(1, Math.round(length / PATH_PITCH)) - 1) * PATH_PITCH + PATH_MARK;
-  if ('from' in piece) {
-    const deltaHorizontal = piece.to[0] - piece.from[0], deltaVertical = piece.to[1] - piece.from[1];
-    const degrees = (Math.atan2(deltaVertical, deltaHorizontal) * 180) / Math.PI;
-    return `<g transform="translate(${piece.from[0].toFixed(2)} ${piece.from[1].toFixed(2)}) rotate(${degrees.toFixed(3)})"><path data-film-perfs="slide" d="M 0 0 H ${lengthFor(Math.hypot(deltaHorizontal, deltaVertical))}" ${dashes}/></g>`;
-  }
-  const [horizontal, vertical, radius, direction] = piece.wheel;
-  const drawn = lengthFor(radius * piece.sweep) / radius, end = piece.start + direction * drawn;
-  const point = (angle: number) => `${(radius * Math.cos(angle)).toFixed(2)} ${(radius * Math.sin(angle)).toFixed(2)}`;
-  const step = (((direction * PATH_PITCH) / radius) * 180) / Math.PI;
-  return `<g transform="translate(${horizontal} ${vertical})"><path data-film-perfs="turn" style="--step:${step.toFixed(3)}deg" d="M ${point(piece.start)} A ${radius} ${radius} 0 ${drawn > Math.PI ? 1 : 0} ${direction > 0 ? 1 : 0} ${point(end)}" ${dashes}/></g>`;
+  return path;
 }
 
 /** Gives the transport, from the user's drawing (viewBox 1280 × 300: the reels stand out to the sides). */
 function transportSvg(film: Film): string {
   // The path of the film: supply → arm → hold-back → damping → drum (over its top) → damping → drive → arm → take-up.
-  const { path, pieces } = filmPath();
+  const path = filmPath();
   return `<svg class="film-transport" viewBox="-180 0 1280 300" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
     <defs>
       <radialGradient id="film-steel" cx="40%" cy="40%" r="60%"><stop offset="0" stop-color="#e2e8f0"/><stop offset="0.65" stop-color="#94a3b8"/><stop offset="1" stop-color="#475569"/></radialGradient>
@@ -229,7 +194,7 @@ function transportSvg(film: Film): string {
     </defs>
     <text x="48" y="26" class="film-title">${film.format === 'WIDE' ? 'WIDE-BANDWIDTH' : `${escapeHtml(film.format)}MM`} FULL-COAT · ${+film.ips.toFixed(1)} IPS @ ${film.film_fps} FPS · ${film.tracks}-TRACK TAP HEAD</text>
     <path d="${path}" fill="none" stroke="#7c4d2b" stroke-width="7" stroke-linejoin="round"/>
-    <g fill="none" stroke="#fde68a" stroke-width="2">${pieces.map(perforationMarks).join('')}</g>
+    <path d="${path}" fill="none" stroke="#fde68a" stroke-width="2" stroke-dasharray="3 6" data-film-perfs class="film-perfs"/>
     ${reel(SUPPLY_HORIZONTAL, 'SUPPLY', 'reel')}${reel(TAKE_UP_HORIZONTAL, 'TAKE-UP', 'reel')}
     ${arm(150, 90, 192, 162, 'TENSION')}${arm(770, 90, 728, 162, 'TENSION')}
     ${sprocket(270, 162, 30, 16, 'sprocket')}<text x="270" y="222" class="film-lbl film-brass">HOLD-BACK</text>
