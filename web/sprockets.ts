@@ -18,23 +18,27 @@ const DAEMON = tapBase();
 export const RATE = 48000;
 
 /** One track in the status (an M411). */
-export interface Track { n: number; flow: string; label: string; ch: number; gain_db: number; lo_db: number; hi_db: number; gap_db: number; scratch: boolean; arm: boolean; dbfs: number; rms: number; inputs: number[] }
+export interface Track { 'n': number; flow: string; label: string; 'ch': number; 'gain_db': number; 'lo_db': number; 'hi_db': number; 'gap_db': number; scratch: boolean; arm: boolean; dbfs: number; rms: number; inputs: number[] }
 import type { Film } from './FILM';
 
 /** One row of the files list in the status. */
 export interface LbFile { path: string; tc: string; tracks: number; seconds: number; open: boolean }
+/** The `av` part of the GET /api/sprockets reply: the take of the A/V record key (audio and video on one frame boundary). */
+export interface AvTake { running: boolean; phase: 'idle' | 'waiting' | 'recording' | 'stopping' | 'done'; alarm: boolean; alarms: string[] }
+
 /** The GET /api/sprockets reply. */
 export interface Sprockets {
   tracks: Track[];
   capture: boolean; state: 'off' | 'wait' | 'roll';
   in: string; out: string;
   fps: string; fps_choices: string[];
-  tc: string; sod: number; next_cut_s: number; chunk_s: number; overlap_s: number;
+  tc: string; sod: number; 'next_cut_s': number; 'chunk_s': number; 'overlap_s': number;
   lock: boolean; ntp_offset: string;
   folder: string; /** Where the bin can go (the Tap's choices: now, default, recent, each drive). */ folders?: string[]; free_bytes: number | null; free_hours: number | null;
   files: LbFile[];
   flow: string;
   film?: Film;
+  av?: AvTake;
   error: string;
 }
 
@@ -145,18 +149,29 @@ class SprocketsClient {
     }
     // Draw again when something other than the meters and the clock changed.
     const { tc: _timecode, sod: _samplesOfDay, next_cut_s: _nextCut, free_bytes: _freeBytes, free_hours: _freeHours, film, ...rest } = this.state;
-    const shape = JSON.stringify({ ...rest, film: film && [film.input, film.input_label, film.offset_perfs, film.tracks, film.format], tracks: rest.tracks.map(({ dbfs: _peak, rms: _rms, inputs, ...track }) => ({ ...track, n_in: inputs?.length ?? 0 })), files: rest.files.map((file) => [file.path, file.open]) });
+    const shape = JSON.stringify({ refused: this.refusal(), ...rest, film: film && [film.input, film.input_label, film.offset_perfs, film.tracks, film.format], tracks: rest.tracks.map(({ dbfs: _peak, rms: _rms, inputs, ...track }) => ({ ...track, n_in: inputs?.length ?? 0 })), files: rest.files.map((file) => [file.path, file.open]) });
     if (shape !== this.shape) { this.shape = shape; this.emit(); }
   }
+
+  /** Why the Tap refused the last change, and until when (performance.now()) to show it: the next poll would hide it. */
+  private refused = { reason: '', until: 0 };
+  /** Gives why the Tap refused a change in the last eight seconds, else "". */
+  refusal(): string { return performance.now() < this.refused.until ? this.refused.reason : ''; }
 
   /** Sends a change (the body of POST /api/sprockets). Gives null, or the reason why not. */
   set(body: Record<string, unknown>): string | null {
     if (!this.online) return 'no TAP';
-    const track = body.track as Partial<Track> & { n: number } | undefined;
+    const track = body.track as Partial<Track> & { 'n': number } | undefined;
     if (track) Object.assign(this.state.tracks[track.n - 1] ?? {}, track);
     for (const key of ['capture', 'fps', 'folder'] as const) if (key in body) (this.state as any)[key] = body[key];
     void fetch(`${DAEMON}/api/sprockets`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(async (response) => { if (response.ok) this.take(await response.json()); else this.state.error = await response.text(); })
+      .then(async (response) => {
+        if (response.ok) { this.take(await response.json()); return; }
+        const text = await response.text();
+        let reason = text;
+        try { reason = JSON.parse(text).error ?? text; } catch {}
+        this.refused = { reason, until: performance.now() + 8000 };
+      })
       .catch(() => {})
       .finally(() => { this.shape = ''; void this.poll(); });
     return null;

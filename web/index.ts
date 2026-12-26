@@ -10,7 +10,7 @@
  *
  * - FILM (seven modules wide): the film machine, FILM.ts.
  * - TRANSPORT (two modules wide): the time of day as timecode, LOCK (NTP (Network Time Protocol)), the frame rate, IN and OUT, ENABLE
- *   CAPTURE, the next cut and the files. The folder is above it. TRANSPORT.ts.
+ *   CAPTURE, the A/V record key and its alarm, the next cut and the files. The folder is above it. TRANSPORT.ts.
  * - HEADS: the meters of the RECORD head and the PLAY head, one row each.
  * - M411 ×N on the `MAG WRITER` tab: a track. Its input selection is above it (a flow, one channel or the mono sum). On
  *   its face: ARM, GAIN, SCRATCH, `REC` (lit while the file is written) and a square VU (Volume Unit). M411.ts.
@@ -229,6 +229,8 @@ export class SprocketsView {
       if (key === 'arm' || key === 'scratch') sprockets.set({ track: { n: track.n, [key]: !track[key] } });
     } else if (module === 'TRANSPORT') {
       if (key === 'capture') { if (state.capture) sprockets.set({ capture: false }); else askFolder(state.folder, (folder) => sprockets.set({ folder, capture: true })); }
+      // The A/V record key: like ENABLE CAPTURE, it asks where the files go before the first take.
+      else if (key === 'av') { if (state.av?.running) sprockets.set({ av: false }); else askFolder(state.folder, (folder) => { if (folder !== state.folder) sprockets.set({ folder }); sprockets.set({ av: true }); }); }
       else if (key === 'fps') sprockets.set({ fps: FRAME_RATES[+button.dataset.irVal!] });
       // IN / OUT: mark the timecode now. If it is marked: clear it.
       else if (key === 'in' || key === 'out') sprockets.set({ [key]: state[key] ? '' : timecodeLabel(sprockets.samplesOfDayNow(), state.fps) });
@@ -336,7 +338,7 @@ export class SprocketsView {
     const free = this.element.querySelector<HTMLElement>('[data-lb-free]');
     if (free) putText(free, on && state.free_hours != null ? `${state.free_hours} h free` : '');
     const roll = state.state === 'roll';
-    const lamps: Record<string, Record<string, boolean>> = { TRANSPORT: { lock: state.lock, wait: state.state === 'wait', roll } };
+    const lamps: Record<string, Record<string, boolean>> = { TRANSPORT: { lock: state.lock, wait: state.state === 'wait', roll, av: !!state.av?.running, alarm: !!state.av?.alarm } };
     for (const track of state.tracks) lamps[`TRK${track.n}`] = { arm: track.arm, scratch: track.scratch, rec: roll && track.arm };
     this.element.querySelectorAll<HTMLElement>('[data-lb]').forEach((module) => {
       const lit = lamps[module.dataset.lb!] ?? {};
@@ -394,6 +396,7 @@ export class SprocketsView {
     }
     if (moduleId === 'TRANSPORT') {
       if (key === 'capture') return post('ENABLE CAPTURE', String(state.capture), 'true | false', { capture: !state.capture }, 'capture, state');
+      if (key === 'av') return post('A/V REC', String(!!state.av?.running), 'true | false', { av: !state.av?.running }, 'av');
       if (key === 'fps') return post('frame rate', state.fps, FRAME_RATES.join(' | '), { fps: FRAME_RATES[+(target.dataset.irVal ?? 0)] }, 'fps');
       if (key === 'in' || key === 'out') return post(key.toUpperCase(), state[key] || 'none', 'HH:MM:SS:FF | ""', { [key]: state[key] ? '' : 'HH:MM:SS:FF' }, key);
     }

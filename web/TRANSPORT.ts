@@ -1,7 +1,7 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * The SPROCKETS TRANSPORT, two modules wide: timecode (NTP (Network Time Protocol)), frame rate, IN and OUT, ENABLE CAPTURE, the next cut and
- * the files. The BIN: the folder that the files go to (a red picker). RECORD TO: the folder that it asks for before the
+ * The SPROCKETS TRANSPORT, two modules wide: timecode (NTP (Network Time Protocol)), frame rate, IN and OUT, ENABLE CAPTURE,
+ * the A/V record key (audio and video on one timecode frame boundary, with its alarm), the next cut and the files. The BIN: the folder that the files go to (a red picker). RECORD TO: the folder that it asks for before the
  * first capture.
  *
  * Why a separate file: each module has its own file. index.ts uses it.
@@ -31,6 +31,10 @@ const TRANSPORT_PANEL: Panel = {
     { kind: 'led', label: 'waiting for IN', at: [8, 27], colour: 'amber', meter: 'wait' },
     { kind: 'led', label: 'capturing', at: [24, 27], colour: 'red', meter: 'roll' },
     { kind: 'text', at: [16, 21], s: 'ENABLE CAPTURE', size: 2.2 },
+    { kind: 'push', key: 'av', label: 'A/V REC: audio and video start and stop on one frame boundary', at: [40, 40], d: 13, colour: 'red' },
+    { kind: 'led', label: 'A/V recording', at: [33, 27], colour: 'red', meter: 'av' },
+    { kind: 'led', label: 'A/V alarm: a recorder stopped, a disk is low or the timecodes differ', at: [47, 27], colour: 'amber', meter: 'alarm' },
+    { kind: 'text', at: [40, 21], s: 'A/V REC', size: 2.2 },
   ],
 };
 /** Gives a part drawn over the panel, at its corners in panel millimetres. */
@@ -42,7 +46,10 @@ const over = (className: string, left: number, top: number, right: number, botto
 /** Gives the face of the TRANSPORT: its panel, with the timecode, the IN / OUT fields, the next cut and the newest files over it. */
 export function transportFace(state: Sprockets, on: boolean): string {
   const files = state.files.slice(0, 4).map((file) => `<li class="${file.open ? 'lb-open' : ''}" title="${escapeHtml(`${file.path} · ${file.tracks} tracks · ${file.seconds} s`)}">${escapeHtml(base(file.path).replace(/\.wav$/, ''))}</li>`).join('');
-  const face = panelHtml({ id: 'TRANSPORT' }, TRANSPORT_PANEL, { fps: Math.max(0, FRAME_RATES.indexOf(state.fps)), in: !!state.in, out: !!state.out, capture: state.capture })
+  // The alarms of the A/V take and a refused key come first: the newest files are under them.
+  const troubles = [sprockets.refusal(), ...(state.av?.alarms ?? []), state.error].filter(Boolean)
+    .map((text) => `<li class="lb-err" title="${escapeHtml(text)}">${escapeHtml(text)}</li>`).join('');
+  const face = panelHtml({ id: 'TRANSPORT' }, TRANSPORT_PANEL, { fps: Math.max(0, FRAME_RATES.indexOf(state.fps)), in: !!state.in, out: !!state.out, capture: state.capture, av: !!state.av?.running })
     .replace(/<\/div>$/, [
       over('lb-tc', 4, 124, 77.28, 108, `<span data-lb-tc>${dotMatrix('--:--:--:--')}</span>`, 'title="UTC as timecode at the rate below: this machine\'s clock kept by NTP"'),
       over('lb-field', 18, 85.5, 77.28, 78.5, `<input type="text" class="lb-tcin" data-lb-tcin="in" value="${escapeHtml(state.in)}" placeholder="--:--:--:--" spellcheck="false" aria-label="IN timecode"${sprockets.online ? '' : ' disabled'}>`),
@@ -50,8 +57,8 @@ export function transportFace(state: Sprockets, on: boolean): string {
       // The BIN (user, 2026-12-06: "the path and a selector to the path"): the folder on a red screen. A click picks
       // another of the Tap's choices, or OTHER (typed in RECORD TO).
       over('lb-field lb-bin', 18, 57, 77.28, 50.5, `<select data-lb-bin aria-label="BIN: the folder the files go to, a folder per day in it" title="${escapeHtml(state.folder)}"${sprockets.online ? '' : ' disabled'}>${[...new Set([state.folder, ...(state.folders ?? [])].filter(Boolean))].map((folder) => `<option value="${escapeHtml(folder)}"${folder === state.folder ? ' selected' : ''}>${escapeHtml(folder)}</option>`).join('')}<option value="${OTHER}">OTHER FOLDER…</option></select>`),
-      over('lb-cut', 34, 50, 77.28, 30, '<b>NEXT CUT</b><span data-lb-cut>--:--</span><small data-lb-free></small><i class="lb-burns" title="the cue marks: motor at 8 s, changeover at 1 s"><i data-lb-burn="8"></i><i data-lb-burn="1"></i></i>'),
-      over('lb-files', 4, 17, 77.28, 2, `<ol>${state.error ? `<li class="lb-err" title="${escapeHtml(state.error)}">${escapeHtml(state.error)}</li>` : ''}${on ? '' : '<li class="lb-err">needs the Ward-Beck Audio Tap</li>'}${files}</ol>`),
+      over('lb-cut', 52, 50, 77.28, 30, '<b>NEXT CUT</b><span data-lb-cut>--:--</span><small data-lb-free></small><i class="lb-burns" title="the cue marks: motor at 8 s, changeover at 1 s"><i data-lb-burn="8"></i><i data-lb-burn="1"></i></i>'),
+      over('lb-files', 4, 17, 77.28, 2, `<ol>${troubles}${on ? '' : '<li class="lb-err">needs the Ward-Beck Audio Tap</li>'}${files}</ol>`),
     ].join('') + '</div>');
   return face;
 }
