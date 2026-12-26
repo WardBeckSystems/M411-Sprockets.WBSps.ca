@@ -31,11 +31,12 @@ import { Pod22Rack8 } from '../../src/meters/pod22';
 import { sprockets, timecodeLabel, type Track } from './sprockets';
 import { filmFace, PERFORATION_PIXELS, RECORD_HEAD_LEFT, viewerCentre, VIEWER_CENTRE_VERTICAL } from './FILM';
 import { FilmTrace } from './film-trace';
-import { escapeHtml, flowList, signedDecibels, dotMatrix, mmss } from './kit';
+import { flowList, signedDecibels, dotMatrix, mmss } from './kit';
 import { editTape, tapeBusy } from '../../src/modules/masking-tape';
 import { trackAmplifierFace, tapes, GAIN } from './M411';
 import { moveDial } from '../../src/modules/square-vu';
 import { transportFace, askFolder, FRAME_RATES, OTHER } from './TRANSPORT';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 
 /** The SPROCKETS rack: FILM, TRANSPORT and HEADS on the SPROCKETS tab, the M411s on `MAG WRITER`. Why: src/app.ts builds it. */
@@ -77,7 +78,7 @@ export class SprocketsView {
 
   /** Gives the tiny meters: one for each channel, with equal spaces (1 … 64). The selected ones have a lit frame. */
   private band(className: string, key: string, meterCount: number, selected: (channel: number) => boolean, title: (channel: number) => string): string {
-    return `<div class="lb-band ${className}" data-lb-band="${key}">${Array.from({ length: meterCount }, (_, channel) => `<i class="${selected(channel) ? 'lb-sel' : ''}" data-lb-c="${channel + 1}" title="${escapeHtml(title(channel))}"><b></b></i>`).join('')}</div>`;
+    return `<div class="lb-band ${className}" data-lb-band="${key}">${Array.from({ length: meterCount }, (_, channel) => `<i class="${selected(channel) ? 'lb-sel' : ''}" data-lb-c="${channel + 1}" title="${escapeMarkup(title(channel))}"><b></b></i>`).join('')}</div>`;
   }
 
   /**
@@ -87,14 +88,14 @@ export class SprocketsView {
    */
   private slot(module: string, label: string, does: string, face: string, io: { in?: string; out: string; inBand?: string; outBand: string }, units = 1): string {
     const dim = sprockets.online ? '' : ' ir-idle';
-    const screw = (side: 'in' | 'out', title: string) => `<button type="button" class="wbs-screw lb-screw lb-screw-${side}" data-lb-sel="${side}" data-lb-mod="${module}" aria-haspopup="menu" aria-expanded="${this.menu?.module === module && this.menu.side === side}" title="${escapeHtml(title)}"></button>`;
+    const screw = (side: 'in' | 'out', title: string) => `<button type="button" class="wbs-screw lb-screw lb-screw-${side}" data-lb-sel="${side}" data-lb-mod="${module}" aria-haspopup="menu" aria-expanded="${this.menu?.module === module && this.menu.side === side}" title="${escapeMarkup(title)}"></button>`;
     const menu = this.menu?.module === module ? this.menuHtml(module, this.menu.side) : '';
     // The slot of a wide module is as wide as its modules (css/components/insert-rack.css makes each slot one module wide).
     return `<div class="ir-slot lb-slot" data-rack-units="${units}"${units > 1 ? ` style="width:${175 * units}px;min-width:${175 * units}px"` : ''}>
-      <section class="wbs-mod ir-mod lb-mod" data-lb="${module}"${units > 1 ? ` style="--rack-units:${units}"` : ''} aria-label="${escapeHtml(label)}">
+      <section class="wbs-mod ir-mod lb-mod" data-lb="${module}"${units > 1 ? ` style="--rack-units:${units}"` : ''} aria-label="${escapeMarkup(label)}">
         <div class="wbs-mod-top"><span>WBS</span>${io.in !== undefined ? screw('in', io.in) : '<i class="wbs-screw"></i>'}<span>M411</span></div>
         ${io.inBand ?? ''}
-        <div class="wbs-mod-does">${escapeHtml(does)}</div>
+        <div class="wbs-mod-does">${escapeMarkup(does)}</div>
         <div class="wbs-mod-grp ir-panel-grp${dim}">${face}</div>
         ${io.outBand}${screw('out', io.out)}${menu}
       </section></div>`;
@@ -120,11 +121,11 @@ export class SprocketsView {
         + flowList(flows, (id) => id === state.film?.input, 'data-lb-pick-input')
         + '<small>picking one sets the tracks to its channels: as many as it has</small>';
     } else if (module === 'FILM') {
-      body = `<b>OUTPUT · PLAY HEAD</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${escapeHtml(state.film?.out_flow ?? '')} · ${state.tracks.length} ch</button></div><small>the film, read back ${escapeHtml(state.film?.offset_frames ?? '')} frames + perfs after the RECORD head</small>`;
+      body = `<b>OUTPUT · PLAY HEAD</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${escapeMarkup(state.film?.out_flow ?? '')} · ${state.tracks.length} ch</button></div><small>the film, read back ${escapeMarkup(state.film?.offset_frames ?? '')} frames + perfs after the RECORD head</small>`;
     } else if (track) {
-      body = `<b>OUTPUT · TRK ${trackNumber}</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${escapeHtml(state.flow)} · CH ${trackNumber}</button></div><small>into every file while ARMED; the router hears it as ${escapeHtml(state.flow)}</small>`;
+      body = `<b>OUTPUT · TRK ${trackNumber}</b><div class="lb-menu-list"><button type="button" class="lb-on" disabled>${escapeMarkup(state.flow)} · CH ${trackNumber}</button></div><small>into every file while ARMED; the router hears it as ${escapeMarkup(state.flow)}</small>`;
     } else {
-      body = `<b>OUTPUT · FILES</b><small>into the BIN on the face, a folder per day in it · ${escapeHtml(state.flow)}: all eight tracks</small>`;
+      body = `<b>OUTPUT · FILES</b><small>into the BIN on the face, a folder per day in it · ${escapeMarkup(state.flow)}: all eight tracks</small>`;
     }
     return `<div class="lb-menu lb-menu-${side}" role="menu">${body}</div>`;
   }
@@ -164,7 +165,7 @@ export class SprocketsView {
     // output meters of the sprockets should be on a module beside the sprocket driver transport … double row").
     const heads = this.slot('HEADS', 'SPROCKETS Record · Play', 'Record · Play', `<div class="lb-heads">
         <b>RECORD</b><div class="lb-heads-row" data-lb-heads="rec" title="each track at the RECORD head"></div>
-        <b>PLAY</b><div class="lb-heads-row" data-lb-heads="play" title="each track at the PLAY head: ${escapeHtml(filmState?.out_flow ?? 'wbs-sprockets-play')}"></div></div>`, { outBand: '', out: `OUTPUT: the PLAY head, ${filmState?.out_flow ?? 'wbs-sprockets-play'}` }); // Seven wide (user, 2026-12-04: "one more module wide"; 2026-12-05: "make the tape heads 2 more module wide").
+        <b>PLAY</b><div class="lb-heads-row" data-lb-heads="play" title="each track at the PLAY head: ${escapeMarkup(filmState?.out_flow ?? 'wbs-sprockets-play')}"></div></div>`, { outBand: '', out: `OUTPUT: the PLAY head, ${filmState?.out_flow ?? 'wbs-sprockets-play'}` }); // Seven wide (user, 2026-12-04: "one more module wide"; 2026-12-05: "make the tape heads 2 more module wide").
     // Two tabs (user, 2026-12-04: "this should be 8 wide second page … `Mag Writer`"): the machine and its transport,
     // then the M411s together on `MAG WRITER` (rack-ratio.ts: data-rack-break starts a bay on its own tab).
     this.element.dataset.rackPageNames = 'SPROCKETS|MAG WRITER';

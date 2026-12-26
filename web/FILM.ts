@@ -25,6 +25,7 @@
 import { renderDotMatrix } from '../../src/views/xtm/lib/dot-matrix';
 import { type Sprockets } from './sprockets';
 import { putVar } from '../../src/modules/visible-loop';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 /** The `film` part of the GET /api/sprockets reply. */
 export interface Film {
@@ -39,8 +40,6 @@ const DOT_MATRIX_ON = '#ff3b2f', DOT_MATRIX_OFF = 'rgba(255, 59, 47, 0.08)';
 /** Gives a red dot-matrix screen of `cols` characters, aligned right. */
 const dotMatrix = (text: string, columns: number) =>
   `<svg viewBox="-0.8 -0.8 ${(columns * 6.2 - 1.2 + 1.6).toFixed(1)} 7.6" preserveAspectRatio="xMidYMid meet">${renderDotMatrix(text.slice(0, columns).padStart(columns), 0, 0, 1, DOT_MATRIX_ON, DOT_MATRIX_OFF)}</svg>`;
-/** Escapes text for HTML (HyperText Markup Language). */
-const escapeHtml = (text: unknown): string => String(text ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 
 /** The distance between perforations in the front view, in pixels. */
 export const PERFORATION_PIXELS = 9;
@@ -192,7 +191,7 @@ function transportSvg(film: Film): string {
       <linearGradient id="film-oxide" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c3a21"/><stop offset="0.5" stop-color="#7c4d2b"/><stop offset="1" stop-color="#4a2e19"/></linearGradient>
       <linearGradient id="film-head" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#334155"/><stop offset="0.5" stop-color="#64748b"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
     </defs>
-    <text x="48" y="26" class="film-title">${film.format === 'WIDE' ? 'WIDE-BANDWIDTH' : `${escapeHtml(film.format)}MM`} FULL-COAT · ${+film.ips.toFixed(1)} IPS @ ${film.film_fps} FPS · ${film.tracks}-TRACK TAP HEAD</text>
+    <text x="48" y="26" class="film-title">${film.format === 'WIDE' ? 'WIDE-BANDWIDTH' : `${escapeMarkup(film.format)}MM`} FULL-COAT · ${+film.ips.toFixed(1)} IPS @ ${film.film_fps} FPS · ${film.tracks}-TRACK TAP HEAD</text>
     <path d="${path}" fill="none" stroke="#7c4d2b" stroke-width="7" stroke-linejoin="round"/>
     <path d="${path}" fill="none" stroke="#fde68a" stroke-width="2" stroke-dasharray="3 6" data-film-perfs class="film-perfs"/>
     ${reel(SUPPLY_HORIZONTAL, 'SUPPLY', 'reel')}${reel(TAKE_UP_HORIZONTAL, 'TAKE-UP', 'reel')}

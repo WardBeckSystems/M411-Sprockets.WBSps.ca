@@ -10,10 +10,8 @@ import { type PanelItem } from '../../src/modules/insert-rack';
 import { type RackFlow } from '../../src/audio/engine/racks';
 import { OUTPUTS, MXL_FLOW } from '../../src/modules/router-flows';
 import { renderDotMatrix } from '../../src/views/xtm/lib/dot-matrix';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
-/** Escapes text for HTML (HyperText Markup Language). Why: flow names and paths go into innerHTML. */
-export const escapeHtml = (text: unknown): string =>
-  String(text ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /**
  * The router's outputs, with their router names. Why: they come first in the input menus, ready to pick (user,
  * 2026-12-04: "the outputs of the routed things should be here ready to go"). All other flows follow.
@@ -22,13 +20,13 @@ const ROUTER_OUT = Object.entries(MXL_FLOW).map(([channel, id]) => ({ id, tag: O
 /** Gives the flow menu: ROUTER (the router's outputs), then FLOWS (all other flows). `on` lights the picked one. */
 export function flowList(flows: RackFlow[], on: (id: string) => boolean, attribute: string): string {
   const pick = (id: string, label: string, title: string, small = '', off = false) =>
-    `<button type="button" class="${on(id) ? 'lb-on' : ''}" ${attribute}="${escapeHtml(id)}" title="${escapeHtml(title)}"${off ? ' disabled' : ''}>${label}${small ? ` <small>${escapeHtml(small)}</small>` : ''}</button>`;
+    `<button type="button" class="${on(id) ? 'lb-on' : ''}" ${attribute}="${escapeMarkup(id)}" title="${escapeMarkup(title)}"${off ? ' disabled' : ''}>${label}${small ? ` <small>${escapeMarkup(small)}</small>` : ''}</button>`;
   const routed = ROUTER_OUT.map((output) => {
     const flow = flows.find((candidate) => candidate.id === output.id);
-    return pick(output.id, `<b>${escapeHtml(output.tag)}</b> ${escapeHtml(output.name)}`, flow ? `${output.tag} ${output.name}: ${flow.id} · ${flow.channels} ch · ${flow.rate / 1000} kHz` : `${output.tag} ${output.name}: not sent yet (${output.id})`, flow ? String(flow.channels) : '', !flow);
+    return pick(output.id, `<b>${escapeMarkup(output.tag)}</b> ${escapeMarkup(output.name)}`, flow ? `${output.tag} ${output.name}: ${flow.id} · ${flow.channels} ch · ${flow.rate / 1000} kHz` : `${output.tag} ${output.name}: not sent yet (${output.id})`, flow ? String(flow.channels) : '', !flow);
   }).join('');
   const rest = flows.filter((flow) => !ROUTER_OUT.some((output) => output.id === flow.id))
-    .map((flow) => pick(flow.id, escapeHtml(flow.label), `${flow.id} · ${flow.domain} · ${flow.channels} ch · ${flow.rate / 1000} kHz`, String(flow.channels))).join('');
+    .map((flow) => pick(flow.id, escapeMarkup(flow.label), `${flow.id} · ${flow.domain} · ${flow.channels} ch · ${flow.rate / 1000} kHz`, String(flow.channels))).join('');
   return `<b>ROUTER</b><div class="lb-menu-list lb-menu-router">${routed}</div><b>FLOWS</b><div class="lb-menu-list">${rest}</div>`;
 }
 /** Gives a decibel value with its sign (− for negative), with one decimal below 10. */

@@ -7,7 +7,7 @@
  */
 
 import { panelHtml, type Panel, type PanelKnob } from '../../src/modules/insert-rack';
-import { escapeHtml, signedDecibels, base, dotMatrix, keyRow } from './kit';
+import { signedDecibels, base, dotMatrix, keyRow } from './kit';
 import { maskingTape, tapeStore } from '../../src/modules/masking-tape';
 import { squareVuSvg } from '../../src/modules/square-vu';
 
@@ -19,6 +19,7 @@ import { squareVuSvg } from '../../src/modules/square-vu';
  */
 export const tapes = tapeStore('xtm.sprockets');
 import type { Track, LbFile } from './sprockets';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 /** Gives the name of a file for an eight-character screen: its clock, HH-MM-SS (the date is its folder). */
 export const fileClock = (path: string) => (/(\d\d-\d\d-\d\d)(?: \(\d+\))?\.wav$/i.exec(path)?.[1] ?? base(path).replace(/\.wav$/i, '')).toUpperCase().slice(0, 8);
@@ -49,7 +50,7 @@ export function trackAmplifierFace(track: Track, on: boolean, openFile: LbFile |
   const name = !on ? 'NO TAP' : track.arm && openFile ? fileClock(openFile.path) : track.arm ? 'ARMED' : '--------';
   const inTitle = `INPUT: ${on ? (track.flow ? `${track.label || track.flow}, ${track.ch ? `channel ${track.ch}` : 'the mono sum'}` : 'none') : 'start the Ward-Beck Audio Tap'} (click to choose)`;
   const face = panelHtml({ id: `TRK${track.n}` }, M411_PANEL, { arm: track.arm, gain_db: track.gain_db, scratch: track.scratch })
-      .replace(/<\/div>$/, `<div class="lb-screen" style="left:6%;width:88%;top:${((128 - 126.5) / 124 * 100).toFixed(2)}%;height:${(7 / 124 * 100).toFixed(2)}%" title="${escapeHtml(track.arm && openFile ? `${openFile.path} · ${inTitle}` : inTitle)}">${dotMatrix(name, 8)}</div>`
+      .replace(/<\/div>$/, `<div class="lb-screen" style="left:6%;width:88%;top:${((128 - 126.5) / 124 * 100).toFixed(2)}%;height:${(7 / 124 * 100).toFixed(2)}%" title="${escapeMarkup(track.arm && openFile ? `${openFile.path} · ${inTitle}` : inTitle)}">${dotMatrix(name, 8)}</div>`
         // The small square VU of the track under SCRATCH, with its tape on the black of the meter (user, 2026-12-08:
         // "replace the bar meter and the knob … those knobs did nothing … a small VU meter square … the masking tape over the meter").
         + `<div class="ir-vusq lb-vu" data-lb-vu="${track.n}" style="left:50%;top:${((128 - 34) / 124 * 100).toFixed(2)}%">${squareVuSvg()}`

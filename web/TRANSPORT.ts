@@ -8,8 +8,9 @@
  */
 
 import { panelHtml, type Panel, type PanelItem } from '../../src/modules/insert-rack';
-import { escapeHtml, base, dotMatrix } from './kit';
+import { base, dotMatrix } from './kit';
 import { sprockets, type Sprockets } from './sprockets';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 /** The width of the transport in millimetres: two modules. The timecode is drawn over the panel (lb-tc). The rest are panel parts. */
 const TRANSPORT_WIDTH = 81.28;
@@ -45,18 +46,18 @@ const over = (className: string, left: number, top: number, right: number, botto
 
 /** Gives the face of the TRANSPORT: its panel, with the timecode, the IN / OUT fields, the next cut and the newest files over it. */
 export function transportFace(state: Sprockets, on: boolean): string {
-  const files = state.files.slice(0, 4).map((file) => `<li class="${file.open ? 'lb-open' : ''}" title="${escapeHtml(`${file.path} · ${file.tracks} tracks · ${file.seconds} s`)}">${escapeHtml(base(file.path).replace(/\.wav$/, ''))}</li>`).join('');
+  const files = state.files.slice(0, 4).map((file) => `<li class="${file.open ? 'lb-open' : ''}" title="${escapeMarkup(`${file.path} · ${file.tracks} tracks · ${file.seconds} s`)}">${escapeMarkup(base(file.path).replace(/\.wav$/, ''))}</li>`).join('');
   // The alarms of the A/V take and a refused key come first: the newest files are under them.
   const troubles = [sprockets.refusal(), ...(state.av?.alarms ?? []), state.error].filter(Boolean)
-    .map((text) => `<li class="lb-err" title="${escapeHtml(text)}">${escapeHtml(text)}</li>`).join('');
+    .map((text) => `<li class="lb-err" title="${escapeMarkup(text)}">${escapeMarkup(text)}</li>`).join('');
   const face = panelHtml({ id: 'TRANSPORT' }, TRANSPORT_PANEL, { fps: Math.max(0, FRAME_RATES.indexOf(state.fps)), in: !!state.in, out: !!state.out, capture: state.capture, av: !!state.av?.running })
     .replace(/<\/div>$/, [
       over('lb-tc', 4, 124, 77.28, 108, `<span data-lb-tc>${dotMatrix('--:--:--:--')}</span>`, 'title="UTC as timecode at the rate below: this machine\'s clock kept by NTP"'),
-      over('lb-field', 18, 85.5, 77.28, 78.5, `<input type="text" class="lb-tcin" data-lb-tcin="in" value="${escapeHtml(state.in)}" placeholder="--:--:--:--" spellcheck="false" aria-label="IN timecode"${sprockets.online ? '' : ' disabled'}>`),
-      over('lb-field', 18, 69.5, 77.28, 62.5, `<input type="text" class="lb-tcin" data-lb-tcin="out" value="${escapeHtml(state.out)}" placeholder="--:--:--:--" spellcheck="false" aria-label="OUT timecode"${sprockets.online ? '' : ' disabled'}>`),
+      over('lb-field', 18, 85.5, 77.28, 78.5, `<input type="text" class="lb-tcin" data-lb-tcin="in" value="${escapeMarkup(state.in)}" placeholder="--:--:--:--" spellcheck="false" aria-label="IN timecode"${sprockets.online ? '' : ' disabled'}>`),
+      over('lb-field', 18, 69.5, 77.28, 62.5, `<input type="text" class="lb-tcin" data-lb-tcin="out" value="${escapeMarkup(state.out)}" placeholder="--:--:--:--" spellcheck="false" aria-label="OUT timecode"${sprockets.online ? '' : ' disabled'}>`),
       // The BIN (user, 2026-12-06: "the path and a selector to the path"): the folder on a red screen. A click picks
       // another of the Tap's choices, or OTHER (typed in RECORD TO).
-      over('lb-field lb-bin', 18, 57, 77.28, 50.5, `<select data-lb-bin aria-label="BIN: the folder the files go to, a folder per day in it" title="${escapeHtml(state.folder)}"${sprockets.online ? '' : ' disabled'}>${[...new Set([state.folder, ...(state.folders ?? [])].filter(Boolean))].map((folder) => `<option value="${escapeHtml(folder)}"${folder === state.folder ? ' selected' : ''}>${escapeHtml(folder)}</option>`).join('')}<option value="${OTHER}">OTHER FOLDER…</option></select>`),
+      over('lb-field lb-bin', 18, 57, 77.28, 50.5, `<select data-lb-bin aria-label="BIN: the folder the files go to, a folder per day in it" title="${escapeMarkup(state.folder)}"${sprockets.online ? '' : ' disabled'}>${[...new Set([state.folder, ...(state.folders ?? [])].filter(Boolean))].map((folder) => `<option value="${escapeMarkup(folder)}"${folder === state.folder ? ' selected' : ''}>${escapeMarkup(folder)}</option>`).join('')}<option value="${OTHER}">OTHER FOLDER…</option></select>`),
       over('lb-cut', 52, 50, 77.28, 30, '<b>NEXT CUT</b><span data-lb-cut>--:--</span><small data-lb-free></small><i class="lb-burns" title="the cue marks: motor at 8 s, changeover at 1 s"><i data-lb-burn="8"></i><i data-lb-burn="1"></i></i>'),
       over('lb-files', 4, 17, 77.28, 2, `<ol>${troubles}${on ? '' : '<li class="lb-err">needs the Ward-Beck Audio Tap</li>'}${files}</ol>`),
     ].join('') + '</div>');
@@ -84,7 +85,7 @@ export function askFolder(now: string, go: (folder: string) => void, ask = false
   back.innerHTML = `<form class="lb-ask" role="dialog" aria-label="Where to record">
       <b>RECORD TO</b>
       <p>SPROCKETS writes a Broadcast WAVE every 10 minutes, in a folder per day inside this folder, on the machine running the TAP.</p>
-      <input type="text" name="folder" spellcheck="false" aria-label="Folder" value="${escapeHtml(now)}">
+      <input type="text" name="folder" spellcheck="false" aria-label="Folder" value="${escapeMarkup(now)}">
       <div><button type="button" class="wbs-key" data-ask="no">CANCEL</button><button type="submit" class="wbs-key active">RECORD HERE</button></div>
     </form>`;
   const close = () => back.remove();
