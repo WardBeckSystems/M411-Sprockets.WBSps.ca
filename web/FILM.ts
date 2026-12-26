@@ -256,17 +256,17 @@ function viewerSvg(trackCount: number, play: number): string {
 
 /** Gives the front view: N lanes on the full-coat, the two heads and the offset between them (viewBox 920 × 190). */
 function frontSvg(film: Film): string {
-  const trackCount = Math.max(1, film.tracks), top = TOP, height = FULL_COAT_HEIGHT, lane = LANES_HEIGHT / trackCount;
+  const trackCount = Math.max(1, film.tracks), top = TOP, height = FULL_COAT_HEIGHT, laneHeight = LANES_HEIGHT / trackCount;
   const gapPixels = Math.min(film.offset_perfs, VIEW_PERFORATIONS) * PERFORATION_PIXELS;
   const play = RECORD_HEAD_LEFT + gapPixels;
   const broken = film.offset_perfs > VIEW_PERFORATIONS;
-  const lanes = Array.from({ length: trackCount }, (_, lane) => `<rect x="${STRIP_LEFT}" y="${(top + lane * lane + 0.6).toFixed(1)}" width="${STRIP_WIDTH}" height="${(lane - 1.2).toFixed(1)}" class="film-lane" data-film-lane="${lane}"/>`).join('');
+  const lanes = Array.from({ length: trackCount }, (_, lane) => `<rect x="${STRIP_LEFT}" y="${(top + lane * laneHeight + 0.6).toFixed(1)}" width="${STRIP_WIDTH}" height="${Math.max(0, laneHeight - 1.2).toFixed(1)}" class="film-lane" data-film-lane="${lane}"/>`).join('');
   const head = (horizontal: number, kind: 'record' | 'play') => `<g class="film-fhead film-fhead-${kind}" transform="translate(${horizontal} 0)"${kind === 'play' ? ' data-film-play' : ''}>
       <rect x="-15" y="${top - 18}" width="30" height="${height + 36}" rx="4" fill="url(#film-head)" stroke="#0b1120"/>
       ${Array.from({ length: trackCount }, (_, lane) => {
         // 70 millimetre and wider: interleaved odd / even stacks, with the gaps staggered (the user's 70 millimetre drawing).
         const stagger = film.stacks > 1 ? (lane % 2 ? 5 : -5) : 0;
-        return `<rect x="${-9 + stagger * 0.6}" y="${(top + lane * lane + lane * 0.15).toFixed(1)}" width="18" height="${Math.max(1, lane * 0.7).toFixed(1)}" rx="1" fill="#0f172a" stroke="#475569" stroke-width="0.6"/><rect x="${-0.8 + stagger}" y="${(top + lane * lane + lane * 0.15).toFixed(1)}" width="1.6" height="${Math.max(1, lane * 0.7).toFixed(1)}" class="film-gap" data-film-${kind}-gap="${lane}"/>`;
+        return `<rect x="${-9 + stagger * 0.6}" y="${(top + lane * laneHeight + laneHeight * 0.15).toFixed(1)}" width="18" height="${Math.max(1, laneHeight * 0.7).toFixed(1)}" rx="1" fill="#0f172a" stroke="#475569" stroke-width="0.6"/><rect x="${-0.8 + stagger}" y="${(top + lane * laneHeight + laneHeight * 0.15).toFixed(1)}" width="1.6" height="${Math.max(1, laneHeight * 0.7).toFixed(1)}" class="film-gap" data-film-${kind}-gap="${lane}"/>`;
       }).join('')}
       <rect x="-0.8" y="${TIMECODE_TOP}" width="1.6" height="${TIMECODE_HEIGHT}" class="film-gap film-gap-tc lit"/>
       <text y="${top - 22}" class="film-head-lbl film-head-${kind}">${kind.toUpperCase()}${film.stacks > 1 ? ' ODD·EVEN' : ''}</text></g>`;
