@@ -22,7 +22,7 @@ impl Plugin for SprocketsPlugin {
     fn get(&self, path: &str, _query: &str) -> Option<RouteResult> {
         match path {
             "/api/sprockets" => Some(Ok(json_reply(&crate::status()))),
-            // what each master is made of, every source with its SDP, place in space and time, and the ANC data (the flux capacitor's list)
+            // what each master is made of, every source with its SDP, place in space and time, and the ANC (ancillary) data (the flux capacitor's list)
             "/api/mixmanifest" => Some(Ok(json_reply(&serde_json::json!({"masters": wbs_rackio::manifest::manifest_json(&wbs_rackio::manifest::snapshot()), "anc": wbs_rackio::manifest::anc_snapshot()})))),
             _ => None,
         }
@@ -116,6 +116,8 @@ pub fn params() -> Vec<wbs_plugin::params::Param> {
     let mut parameters = vec![
         Param::boolean(MODULE, "sprockets/capture", "SPROCKETS · CAPTURE").read(API_PATH, "/capture").write(API_PATH, r#"{"capture": $v}"#),
         Param::options(MODULE, "sprockets/fps", "SPROCKETS · FPS", &crate::FRAME_RATES).read(API_PATH, "/fps").write(API_PATH, r#"{"fps": $v}"#),
+        Param::boolean(MODULE, "sprockets/av", "SPROCKETS · A/V REC").read(API_PATH, "/av/running").write(API_PATH, r#"{"av": $v}"#),
+        Param::boolean(MODULE, "sprockets/av_alarm", "SPROCKETS · A/V ALARM").read(API_PATH, "/av/alarm"),
         Param::text(MODULE, "sprockets/in", "SPROCKETS · IN").read(API_PATH, "/in").write(API_PATH, r#"{"in": $v}"#),
         Param::text(MODULE, "sprockets/out", "SPROCKETS · OUT").read(API_PATH, "/out").write(API_PATH, r#"{"out": $v}"#),
     ];
@@ -146,7 +148,9 @@ mod tests {
                 wbs_plugin::params::Kind::Text => serde_json::json!(""),
                 _ => serde_json::json!(0),
             };
-            parameter.body(&probe).unwrap_or_else(|error| panic!("{error}"));
+            if parameter.set.is_some() {
+                parameter.body(&probe).unwrap_or_else(|error| panic!("{error}"));
+            }
         }
     }
 

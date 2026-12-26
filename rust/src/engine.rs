@@ -293,14 +293,7 @@ pub(super) fn worker(commands: Sender<Command>) {
         let armed = sprockets.armed();
         for (sample_index, sample_time) in (time..time + sample_count as u64).enumerate() {
             let samples_of_day = ((sample_time as i64 + offset * RATE_SAMPLES as i64).rem_euclid(DAY as i64)) as u64;
-            if sprockets.mode == Mode::Wait && Some(samples_of_day) == sprockets.timecode_in {
-                sprockets.mode = Mode::Roll;
-                wbs_log::info("sprockets", &format!("IN {}", timecode_label(samples_of_day, &sprockets.frame_rate)));
-            }
-            if sprockets.mode == Mode::Roll && Some(samples_of_day) == sprockets.timecode_out {
-                sprockets.mode = Mode::Off;
-                wbs_log::info("sprockets", &format!("OUT {}", timecode_label(samples_of_day, &sprockets.frame_rate)));
-            }
+            sprockets.gate(sample_time, samples_of_day);
             let roll = sprockets.mode == Mode::Roll && !armed.is_empty();
             if !roll {
                 if let Some(mut recording) = current.take() { close_file(&mut sprockets, &commands, &mut recording); }

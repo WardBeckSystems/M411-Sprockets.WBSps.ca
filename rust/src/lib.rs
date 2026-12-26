@@ -28,7 +28,8 @@
 //!
 //! ```text
 //! GET  /api/sprockets   all: tracks, transport, timecode, NTP lock, files, meters, free disk
-//! POST /api/sprockets   {track: {n: 1…, flow?, `ch`?: 0 (mono sum) | 1…, gain_db?: -20…20, lo_db?, hi_db?, gap_db?, scratch?, arm?}} ·
+//! POST /api/sprockets   {av: true | false} (audio and video on one frame boundary, av_record.rs) ·
+//!                       {track: {n: 1…, flow?, `ch`?: 0 (mono sum) | 1…, gain_db?: -20…20, lo_db?, hi_db?, gap_db?, scratch?, arm?}} ·
 //!                       {tracks: 1…64} · {input: flow} · {film: {offset_perfs}} ·
 //!                       {capture: true | false} · {in: "HH:MM:SS:FF" | ""} · {out: …} · {fps: "24"|"25"|"29.97"|"30"|"100"} ·
 //!                       {folder: path} ("" = the default; the last few are kept as `recent`)
@@ -40,9 +41,10 @@
 //!
 //! This file holds the state, the status, the POST changes and the start. The other jobs are in their own files:
 //! timecode.rs (timecode and the clock), dsp.rs (SCRATCH and the equaliser trims), broadcast_wave.rs (the Broadcast WAVE header and the
-//! writer thread), engine.rs (the audio thread), folders.rs (where the bin goes), store.rs (sprockets.json) and
+//! writer thread), engine.rs (the audio thread), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
 //! plugin.rs (the Tap host). The Tap host uses this crate through `plug`.
 
+mod av_record;
 mod broadcast_wave;
 mod dsp;
 mod engine;
@@ -137,6 +139,10 @@ struct Sprockets {
     mode: Mode,
     timecode_in: Option<u64>,
     timecode_out: Option<u64>,
+    /// The A/V record key's one-shot start and stop (samples since the Unix epoch), and the sample the roll began at.
+    start_at: Option<u64>,
+    stop_at: Option<u64>,
+    rolled_at: Option<u64>,
     frame_rate: String,
     folder: String,
     /// The folders used before, newest first (RECENT at most).
@@ -238,6 +244,9 @@ impl Sprockets {
             mode: Mode::Off,
             timecode_in: None,
             timecode_out: None,
+            start_at: None,
+            stop_at: None,
+            rolled_at: None,
             frame_rate: "100".into(),
             folder: default_folder(),
             recent: Vec::new(),
@@ -283,6 +292,26 @@ fn free_bytes(folder: &str) -> Option<u64> {
 }
 
 impl Sprockets {
+    /// Starts or ends the capture at sample `sample_time` (`samples_of_day` of it): the A/V record key's one-shot
+    /// boundaries, else IN and OUT.
+    ///
+    /// Why: the audio thread calls it for each sample, so both kinds of boundary are exact.
+    fn gate(&mut self, sample_time: u64, samples_of_day: u64) {
+        if self.mode == Mode::Wait {
+            let now = match self.start_at { Some(start) => sample_time >= start, None => Some(samples_of_day) == self.timecode_in };
+            if now {
+                self.mode = Mode::Roll;
+                self.start_at = None;
+                self.rolled_at = Some(sample_time);
+                wbs_log::info("sprockets", &format!("IN {}", timecode_label(samples_of_day, &self.frame_rate)));
+            }
+        }
+        if self.mode == Mode::Roll && (self.stop_at.is_some_and(|stop| sample_time >= stop) || Some(samples_of_day) == self.timecode_out) {
+            self.mode = Mode::Off;
+            self.stop_at = None;
+            wbs_log::info("sprockets", &format!("OUT {}", timecode_label(samples_of_day, &self.frame_rate)));
+        }
+    }
     /// Gives the indexes of the armed tracks.
     fn armed(&self) -> Vec<usize> {
         (0..self.tracks.len()).filter(|&track_index| self.tracks[track_index].arm).collect()
@@ -321,7 +350,10 @@ impl Sprockets {
 
 /// Gives the status of the machine (GET /api/sprockets). Why: the face polls it, and the plugin replies with it.
 pub fn status() -> Value {
-    lock(state()).json()
+    let mut status = lock(state()).json();
+    // Read after the state is let go. Why: the A/V record key holds its take while it locks the state (a deadlock else).
+    status["av"] = av_record::status();
+    status
 }
 
 /// Gives the devices of SPROCKETS (GET /api/plugins): one M411 for each track, the recorder (the transport and the flow
@@ -472,11 +504,17 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
             let set = mix_follow::follow_mix(&mut sprockets);
             wbs_log::info("sprockets", &format!("FOLLOW MIX: {set} tracks"));
         }
+        // ENABLE CAPTURE takes the machine back from a boundary that the A/V record key set.
+        (sprockets.start_at, sprockets.stop_at, sprockets.rolled_at) = (None, None, None);
         sprockets.mode = match (on, sprockets.timecode_in) { (false, _) => Mode::Off, (true, Some(_)) => Mode::Wait, (true, None) => Mode::Roll };
         sprockets.errors.clear();
         wbs_log::info("sprockets", if on { "ENABLE CAPTURE" } else { "capture off" });
     }
     drop(sprockets);
+    // Last, and without the lock: the A/V record key asks the video recorder.
+    if let Some(value) = changes.get("av") {
+        av_record::key(wbs_values::is_switched_on(value))?;
+    }
     save();
     Ok(status())
 }
@@ -529,7 +567,7 @@ mod tests {
     fn base() -> Sprockets {
         let real_state = state().lock().unwrap();
         Sprockets {
-            tracks: Vec::new(), mode: Mode::Off, timecode_in: None, timecode_out: None, frame_rate: real_state.frame_rate.clone(), folder: String::new(), recent: Vec::new(),
+            tracks: Vec::new(), mode: Mode::Off, timecode_in: None, timecode_out: None, start_at: None, stop_at: None, rolled_at: None, frame_rate: real_state.frame_rate.clone(), folder: String::new(), recent: Vec::new(),
             now: 0, samples_of_day: 0, synced: false, time_protocol_offset: String::new(), files: VecDeque::new(), errors: Vec::new(), dirty: false,
             follow_mix: false,
             film: Film { input: String::new(), input_label: String::new(), offset_perforations: 0, input_peaks: Vec::new(), output_peaks: Vec::new(), perforations_run: 0.0, tracks: 1 },

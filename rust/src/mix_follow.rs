@@ -99,6 +99,8 @@ pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, st
 pub(super) fn write_sidecar(path: &Path, sidecar_json: &Value) {
     let mut text = path.as_os_str().to_owned();
     text.push(".json");
+    // The first file of a day: the writer thread has not made the day folder yet.
+    let _ = path.parent().map(std::fs::create_dir_all);
     if let Err(error) = std::fs::write(&text, serde_json::to_string_pretty(sidecar_json).unwrap_or_default()) {
         wbs_log::warn("sprockets", &format!("could not write the sidecar {}: {error}", Path::new(&text).display()));
     }

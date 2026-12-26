@@ -64,6 +64,23 @@ pub fn timecode_parse(text: &str, frame_rate: &str) -> Result<u64, String> {
     }
 }
 
+/// Gives the first sample at or after `samples` (since the Unix epoch) at which a timecode frame of `frame_rate` starts.
+///
+/// Why: the A/V record key starts both recorders on a frame boundary. The day of the timecode starts at UTC midnight.
+pub(super) fn next_frame_boundary(samples: u64, frame_rate: &str) -> u64 {
+    let day = 86400 * RATE_SAMPLES;
+    let (day_start, samples_of_day) = (samples - samples % day, samples % day);
+    let boundary = if drop_frame(frame_rate) {
+        // Frame n of the day starts at n × 1001 / 30000 seconds (drop frame only skips labels, never frames).
+        let frame = (samples_of_day * 30000).div_ceil(1001 * RATE_SAMPLES);
+        (frame * 1001 * RATE_SAMPLES).div_ceil(30000)
+    } else {
+        let frame_length = RATE_SAMPLES / nominal(frame_rate);
+        samples_of_day.div_ceil(frame_length) * frame_length
+    };
+    day_start + boundary.min(day)
+}
+
 // ── the clock ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Gives the UTC samples since the Unix epoch, from the MXL clock (TAI (International Atomic Time) − 37 seconds).
@@ -228,6 +245,20 @@ mod tests {
         }
         assert!(timecode_parse("00:01:00:00", "29.97").is_err(), "drop frame skips :00 and :01");
         assert_eq!(timecode_label(600 * RATE_SAMPLES, "25"), "00:10:00:00");
+    }
+
+    #[test]
+    fn the_next_frame_boundary_starts_a_frame() {
+        for frame_rate in FRAME_RATES {
+            for samples in [0, 1, 999_999, 86400 * RATE_SAMPLES * 3 + 123_456] {
+                let boundary = next_frame_boundary(samples, frame_rate);
+                assert!(boundary >= samples && boundary - samples <= RATE_SAMPLES / 23, "{frame_rate} {samples} {boundary}");
+                let of_day = boundary % (86400 * RATE_SAMPLES);
+                if of_day > 0 {
+                    assert_ne!(timecode_label(of_day, frame_rate), timecode_label(of_day - 1, frame_rate), "{frame_rate}: a new label there");
+                }
+            }
+        }
     }
 
     /// Runs passes each 5 milliseconds (240 samples) from `steady`, the wall clock `wall_ahead` samples ahead; tallies what happened.
