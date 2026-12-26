@@ -1,0 +1,128 @@
+{
+ "format": 1,
+ "units": {
+  "api": {
+   "format": 1,
+   "unit": "api",
+   "status": "skipped",
+   "why": "--no-api",
+   "date": "2026-12-26T13:31:32Z",
+   "fingerprint": "057aa2e0dd99eadfb1d3afe4af927e966a973cc54df1773bdad702af02ebd85a",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "7c459b9275274857ff7c1a90978cb694ea08d333",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "820b939a7eda"
+  },
+  "checks": {
+   "format": 1,
+   "unit": "checks",
+   "status": "skipped",
+   "why": "none listed",
+   "date": "2026-12-26T13:31:31Z",
+   "fingerprint": "057aa2e0dd99eadfb1d3afe4af927e966a973cc54df1773bdad702af02ebd85a",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "7c459b9275274857ff7c1a90978cb694ea08d333",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "820b939a7eda"
+  },
+  "golden": {
+   "format": 1,
+   "unit": "golden",
+   "status": "pass",
+   "why": "1 view(s) as stored",
+   "date": "2026-12-26T13:31:32Z",
+   "fingerprint": "057aa2e0dd99eadfb1d3afe4af927e966a973cc54df1773bdad702af02ebd85a",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "7c459b9275274857ff7c1a90978cb694ea08d333",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "820b939a7eda"
+  },
+  "links": {
+   "format": 1,
+   "unit": "links",
+   "status": "pass",
+   "why": "3 pages, 34 links, external skipped",
+   "date": "2026-12-26T13:31:31Z",
+   "fingerprint": "057aa2e0dd99eadfb1d3afe4af927e966a973cc54df1773bdad702af02ebd85a",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "7c459b9275274857ff7c1a90978cb694ea08d333",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "820b939a7eda"
+  },
+  "rust": {
+   "format": 1,
+   "unit": "rust",
+   "status": "skipped",
+   "why": "--no-rust",
+   "date": "2026-12-26T13:31:31Z",
+   "fingerprint": "057aa2e0dd99eadfb1d3afe4af927e966a973cc54df1773bdad702af02ebd85a",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "7c459b9275274857ff7c1a90978cb694ea08d333",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "820b939a7eda"
+  }
+ },
+ "sets": {
+  "820b939a7eda": [
+   "Sprockets.WBSps.ca/.github/workflows/links.yml",
+   "Sprockets.WBSps.ca/LICENSE",
+   "Sprockets.WBSps.ca/NOTICE",
+   "Sprockets.WBSps.ca/README.md",
+   "Sprockets.WBSps.ca/TEST.md",
+   "Sprockets.WBSps.ca/docs/bucket.png",
+   "Sprockets.WBSps.ca/docs/front-m411-record-play.png",
+   "Sprockets.WBSps.ca/docs/front-m411-sprockets-recorder-player.png",
+   "Sprockets.WBSps.ca/docs/front-m411-timecode-capture.png",
+   "Sprockets.WBSps.ca/docs/front.png",
+   "Sprockets.WBSps.ca/docs/pcb.png",
+   "Sprockets.WBSps.ca/midi/README.md",
+   "Sprockets.WBSps.ca/midi/profile.json",
+   "Sprockets.WBSps.ca/module-interface.json",
+   "Sprockets.WBSps.ca/module.json",
+   "Sprockets.WBSps.ca/rust/Cargo.toml",
+   "Sprockets.WBSps.ca/rust/build.rs",
+   "Sprockets.WBSps.ca/rust/examples/use_it.rs",
+   "Sprockets.WBSps.ca/rust/src/av_record.rs",
+   "Sprockets.WBSps.ca/rust/src/broadcast_wave.rs",
+   "Sprockets.WBSps.ca/rust/src/dsp.rs",
+   "Sprockets.WBSps.ca/rust/src/engine.rs",
+   "Sprockets.WBSps.ca/rust/src/folders.rs",
+   "Sprockets.WBSps.ca/rust/src/lib.rs",
+   "Sprockets.WBSps.ca/rust/src/mix_follow.rs",
+   "Sprockets.WBSps.ca/rust/src/plugin.rs",
+   "Sprockets.WBSps.ca/rust/src/store.rs",
+   "Sprockets.WBSps.ca/rust/src/timecode.rs",
+   "Sprockets.WBSps.ca/test/golden/sprockets.json",
+   "Sprockets.WBSps.ca/test/module-test.json",
+   "Sprockets.WBSps.ca/test/run.mjs",
+   "Sprockets.WBSps.ca/web/FILM.ts",
+   "Sprockets.WBSps.ca/web/M411.ts",
+   "Sprockets.WBSps.ca/web/TRANSPORT.ts",
+   "Sprockets.WBSps.ca/web/film-trace.ts",
+   "Sprockets.WBSps.ca/web/index.ts",
+   "Sprockets.WBSps.ca/web/kit.ts",
+   "Sprockets.WBSps.ca/web/sprockets.css",
+   "Sprockets.WBSps.ca/web/sprockets.ts"
+  ]
+ }
+}
