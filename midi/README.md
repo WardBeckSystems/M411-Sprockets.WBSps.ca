@@ -23,6 +23,8 @@ Profile `7D 00 00 0E 01`. Resources: ResourceList, DeviceInfo, State.
 | `sprockets/N/gain` | number |
 | `sprockets/N/input` | text |
 | `sprockets/N/scratch` | bool |
+| `sprockets/av` | bool |
+| `sprockets/av_alarm` | bool |
 | `sprockets/capture` | bool |
 | `sprockets/fps` | enum |
 | `sprockets/in` | text |

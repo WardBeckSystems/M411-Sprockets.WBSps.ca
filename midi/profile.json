@@ -57,6 +57,14 @@
           "kind": "bool"
         },
         {
+          "path": "sprockets/av",
+          "kind": "bool"
+        },
+        {
+          "path": "sprockets/av_alarm",
+          "kind": "bool"
+        },
+        {
           "path": "sprockets/capture",
           "kind": "bool"
         },
