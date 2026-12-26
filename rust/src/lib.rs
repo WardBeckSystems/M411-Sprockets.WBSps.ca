@@ -403,8 +403,8 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
                 match slot { 0 => track.low_decibels = trim, 1 => track.high_decibels = trim, _ => track.gap_decibels = trim }
             }
         }
-        if let Some(value) = track_changes.get("scratch") { track.scratch = wbs_pyshim::truthy(value); }
-        if let Some(value) = track_changes.get("arm") { track.arm = wbs_pyshim::truthy(value); }
+        if let Some(value) = track_changes.get("scratch") { track.scratch = wbs_values::is_switched_on(value); }
+        if let Some(value) = track_changes.get("arm") { track.arm = wbs_values::is_switched_on(value); }
         sprockets.dirty = true;
     }
     // The number of tracks: one M411 for each, and the film as wide as they need.
@@ -458,7 +458,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
         set_folder(&mut sprockets, &text);
     }
     if let Some(value) = changes.get("follow_mix") {
-        sprockets.follow_mix = wbs_pyshim::truthy(value);
+        sprockets.follow_mix = wbs_values::is_switched_on(value);
         // switched on: the masters and their sources take the tracks now, over what was picked
         if sprockets.follow_mix {
             let set = mix_follow::follow_mix(&mut sprockets);
@@ -466,7 +466,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
         }
     }
     if let Some(value) = changes.get("capture") {
-        let on = wbs_pyshim::truthy(value);
+        let on = wbs_values::is_switched_on(value);
         // a capture with FOLLOW MIX on and no track picked by hand records the mix
         if on && sprockets.follow_mix && mix_follow::tracks_are_blank(&sprockets) {
             let set = mix_follow::follow_mix(&mut sprockets);
