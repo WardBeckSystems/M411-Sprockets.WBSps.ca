@@ -389,6 +389,14 @@ imports shared parts only through the XTM shell: the router's outputs from `src/
 micro POD-22 rows from `src/meters/pod22.ts`. The crate `wbs-sprockets` is mounted in the Tap as
 `modules/Sprockets.WBSps.ca/` and is built in its workspace (it plugs into the Tap's `plugin/` contract).
 
+## Test this repository alone
+
+A clone of this repository is enough: the shared crates come from git. On Linux, first install `libasound2-dev libudev-dev pkg-config`.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml
+```
+
 ## Licence
 
 Licensed under the Apache License 2.0 (see LICENSE and NOTICE). © 2016 Tony Kuzub, contributor and maintainer.
