@@ -7,7 +7,7 @@
  */
 
 import { sprockets } from './sprockets';
-import { paintFilm, shownScale, laneOf, spliceSvg, burnSvg, PERFORATION_PIXELS, RECORD_HEAD_LEFT, LENS_RADIUS } from './FILM';
+import { paintFilm, shownScale, laneOf, spliceSvg, burnSvg, PERFORATION_PIXELS, RECORD_HEAD_LEFT, STRIP_RIGHT, LENS_RADIUS } from './FILM';
 
 /**
  * Gives the bars a pixel of film for a level (0 … 1) under the tape viewer: none in silence, one each 10 pixels when weak, one
@@ -46,7 +46,7 @@ export class FilmTrace {
     if (!film) return;
     // The film as shown (SHOWN_PERFORATIONS_A_SECOND): `pixelsPerPerforation` pixels for each real perforation, so the tracks move at the speed of the wheels.
     const pixelsPerPerforation = PERFORATION_PIXELS * shownScale(film);
-    const trackCount = film.tracks, span = (900 - RECORD_HEAD_LEFT) / pixelsPerPerforation + 2;
+    const trackCount = film.tracks, span = (STRIP_RIGHT - RECORD_HEAD_LEFT) / pixelsPerPerforation + 2;
     // Perforations a second. The trace is drawn half a second past the head, for the gaps between answers.
     const speed = Math.max(1, film.film_fps * film.perfs_per_frame), lead = speed * 0.5;
     // A film that ran back (a new Tap, a restart: two seconds or more) starts clean. A smaller step back is the jitter

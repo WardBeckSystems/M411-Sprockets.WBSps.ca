@@ -29,8 +29,8 @@ import { putVar } from '../../src/modules/visible-loop';
 /** The `film` part of the GET /api/sprockets reply. */
 export interface Film {
   input: string; input_label: string; format: string; stacks: number;
-  offset_perfs: number; max_perfs: number; offset_frames: string; offset_ms: number;
-  perfs_per_frame: number; film_fps: number; ips: number; feet: string; perfs_run: number;
+  'offset_perfs': number; 'max_perfs': number; offset_frames: string; 'offset_ms': number;
+  'perfs_per_frame': number; film_fps: number; 'ips': number; feet: string; 'perfs_run': number;
   in: number[]; out: number[]; out_flow: string; tracks: number;
 }
 
@@ -65,6 +65,12 @@ export const RECORD_HEAD_LEFT = 150;
 const VIEW_PERFORATIONS = 64;
 /** The geometry of the full-coat in the front view: the tracks in LANES_HEIGHT, the timecode pilot below them. */
 const TOP = 34, FULL_COAT_HEIGHT = 120, LANES_HEIGHT = 106, TIMECODE_TOP = TOP + 109, TIMECODE_HEIGHT = 8;
+/**
+ * The ends of the strip in the front view, far past its view box, so that the film runs from edge to edge of a module of
+ * any width (user, 2026-12-23: "the film should go edge to edge width"). The module clips it (sprockets.css).
+ */
+export const STRIP_LEFT = 20 - 53 * 18, STRIP_RIGHT = 1840;
+const STRIP_WIDTH = STRIP_RIGHT - STRIP_LEFT;
 /** The period of the pilot pattern: one frame of 4 perforations. The pattern is the LTC (Linear Timecode) sync word in biphase mark (a
  *  transition each cell, and a second one at mid-cell for a 1). */
 const TIMECODE_PERIOD = 4 * PERFORATION_PIXELS;
@@ -73,7 +79,7 @@ function pilotPath(): string {
   const bits = '0011111111111101', cell = TIMECODE_PERIOD / bits.length;
   let high = false, path = '';
   const levelTop = (upper: boolean) => (upper ? TIMECODE_TOP + 1 : TIMECODE_TOP + TIMECODE_HEIGHT - 1);
-  for (let frame = -1; frame * TIMECODE_PERIOD < 880 + TIMECODE_PERIOD * 2; frame++) {
+  for (let frame = Math.floor((STRIP_LEFT - 20) / TIMECODE_PERIOD) - 1; 20 + frame * TIMECODE_PERIOD < STRIP_RIGHT + TIMECODE_PERIOD; frame++) {
     [...bits].forEach((bit, bitIndex) => {
       const horizontal = 20 + frame * TIMECODE_PERIOD + bitIndex * cell;
       high = !high; path += `${path ? 'L' : 'M'}${horizontal.toFixed(2)} ${levelTop(!high)}L${horizontal.toFixed(2)} ${levelTop(high)}`;
@@ -92,14 +98,18 @@ function sprocket(horizontal: number, vertical: number, radius: number, teeth: n
     <circle r="${radius}" fill="url(#film-${brass ? 'brass' : 'steel'})"/><circle r="${radius * 0.55}" fill="#1e293b"/>
     <rect x="-1.5" y="${-radius * 0.95}" width="3" height="${radius * 0.4}" fill="#1e293b"/></g><circle r="${radius * 0.18}" fill="#e2e8f0"/></g>`;
 }
-/** The radius of the oxide pack on a reel, in pixels. */
-const PACK_RADIUS = 44;
-/** Gives a reel with its oxide pack and its label. */
-function reel(horizontal: number, vertical: number, label: string, spin: string): string {
-  return `<g transform="translate(${horizontal} ${vertical})"><circle r="56" fill="#0f172a" stroke="#475569" stroke-width="2"/>
-    <g data-film-spin="${spin}" style="--turn:${turn(PACK_RADIUS)}"><circle r="${PACK_RADIUS}" fill="url(#film-oxide)"/><circle r="17" fill="#0b1120" stroke="#64748b"/>
-    ${[0, 120, 240].map((angle) => `<rect x="-3" y="-40" width="6" height="18" rx="2" fill="#0b1120" transform="rotate(${angle})"/>`).join('')}</g>
-    <text y="76" class="film-lbl">${label}</text></g>`;
+/** The radius of a reel and of the oxide pack on it, and the places of the two reels, in the units of the transport. */
+const REEL_RADIUS = 110, PACK_RADIUS = 86, SUPPLY_HORIZONTAL = -60, TAKE_UP_HORIZONTAL = 980, REEL_VERTICAL = 148;
+/**
+ * Gives a silver reel with four round holes, its oxide pack behind it and its label (user, 2026-12-23: "bigger silver
+ * reels with the 4 hols like thesa"). The oxide shows round the rim of each hole.
+ */
+function reel(horizontal: number, label: string, spin: string): string {
+  const holes = [0, 90, 180, 270].map((angle) => `<circle cy="-64" r="25" class="film-reel-hole" transform="rotate(${angle})"/>`).join('');
+  return `<g transform="translate(${horizontal} ${REEL_VERTICAL})"><g data-film-spin="${spin}" style="--turn:${turn(PACK_RADIUS)}">
+    <circle r="${REEL_RADIUS}" fill="url(#film-reel)" stroke="#8a8f96" stroke-width="2.5"/><circle r="${REEL_RADIUS - 6}" fill="none" stroke="#f1f3f5" stroke-opacity="0.6"/>${holes}
+    <circle r="22" fill="url(#film-reel)" stroke="#6b7077" stroke-width="1.5"/><circle r="8" fill="#1e293b"/><circle cx="-13" cy="8" r="3" fill="#4b5057"/><circle cx="13" cy="8" r="3" fill="#4b5057"/></g>
+    <text y="${REEL_RADIUS + 20}" class="film-lbl">${label}</text></g>`;
 }
 /** Gives a roller that the film turns the other way (the film goes under it), with a mark on its face so that the turn shows. */
 const roller = (horizontal: number, vertical: number, label?: string) =>
@@ -115,7 +125,7 @@ const FILM_HALF = 3.5;
 /** The threading: from the top of the supply pack, under the tension roller, over the hold-back, under a damping
  *  roller, over the drum, under a damping roller, over the drive, under the tension roller, onto the top of the take-up pack. */
 const THREADING: Wheel[] = [
-  [70, 120, PACK_RADIUS, 1],
+  [SUPPLY_HORIZONTAL, REEL_VERTICAL, PACK_RADIUS, 1],
   [192, 162, 12 + FILM_HALF, -1],
   [270, 162, 30 + FILM_HALF, 1],
   [354, 236, 12 + FILM_HALF, -1],
@@ -123,7 +133,7 @@ const THREADING: Wheel[] = [
   [566, 236, 12 + FILM_HALF, -1],
   [650, 162, 30 + FILM_HALF, 1],
   [728, 162, 12 + FILM_HALF, -1],
-  [850, 120, PACK_RADIUS, 1],
+  [TAKE_UP_HORIZONTAL, REEL_VERTICAL, PACK_RADIUS, 1],
 ];
 
 /** Gives the straight run from wheel a to wheel b: where it leaves a and where it touches b (tangent to both, and
@@ -169,21 +179,22 @@ function filmPath(): string {
   return path;
 }
 
-/** Gives the transport, from the user's drawing (viewBox 920 × 300). */
+/** Gives the transport, from the user's drawing (viewBox 1280 × 300: the reels stand out to the sides). */
 function transportSvg(film: Film): string {
   // The path of the film: supply → arm → hold-back → damping → drum (over its top) → damping → drive → arm → take-up.
   const path = filmPath();
-  return `<svg class="film-transport" viewBox="0 0 920 300" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  return `<svg class="film-transport" viewBox="-180 0 1280 300" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
     <defs>
       <radialGradient id="film-steel" cx="40%" cy="40%" r="60%"><stop offset="0" stop-color="#e2e8f0"/><stop offset="0.65" stop-color="#94a3b8"/><stop offset="1" stop-color="#475569"/></radialGradient>
       <radialGradient id="film-brass" cx="40%" cy="40%" r="60%"><stop offset="0" stop-color="#fde68a"/><stop offset="0.6" stop-color="#d97706"/><stop offset="1" stop-color="#78350f"/></radialGradient>
+      <linearGradient id="film-reel" x1="0.15" y1="0.1" x2="0.85" y2="0.9"><stop offset="0" stop-color="#eceff1"/><stop offset="0.55" stop-color="#c3c8cd"/><stop offset="1" stop-color="#8d939a"/></linearGradient>
       <linearGradient id="film-oxide" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c3a21"/><stop offset="0.5" stop-color="#7c4d2b"/><stop offset="1" stop-color="#4a2e19"/></linearGradient>
       <linearGradient id="film-head" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#334155"/><stop offset="0.5" stop-color="#64748b"/><stop offset="1" stop-color="#1e293b"/></linearGradient>
     </defs>
     <text x="20" y="26" class="film-title">${film.format === 'WIDE' ? 'WIDE-BANDWIDTH' : `${escapeHtml(film.format)}MM`} FULL-COAT · ${+film.ips.toFixed(1)} IPS @ ${film.film_fps} FPS · ${film.tracks}-TRACK TAP HEAD</text>
-    ${reel(70, 120, 'SUPPLY', 'reel')}${reel(850, 120, 'TAKE-UP', 'reel')}
     <path d="${path}" fill="none" stroke="#7c4d2b" stroke-width="7" stroke-linejoin="round"/>
     <path d="${path}" fill="none" stroke="#fde68a" stroke-width="2" stroke-dasharray="3 6" data-film-perfs class="film-perfs"/>
+    ${reel(SUPPLY_HORIZONTAL, 'SUPPLY', 'reel')}${reel(TAKE_UP_HORIZONTAL, 'TAKE-UP', 'reel')}
     ${arm(150, 90, 192, 162, 'TENSION')}${arm(770, 90, 728, 162, 'TENSION')}
     ${sprocket(270, 162, 30, 16, 'sprocket')}<text x="270" y="222" class="film-lbl film-brass">HOLD-BACK</text>
     ${sprocket(650, 162, 30, 16, 'sprocket')}<text x="650" y="222" class="film-lbl film-brass">DRIVE</text>
@@ -248,7 +259,7 @@ function frontSvg(film: Film): string {
   const gapPixels = Math.min(film.offset_perfs, VIEW_PERFORATIONS) * PERFORATION_PIXELS;
   const play = RECORD_HEAD_LEFT + gapPixels;
   const broken = film.offset_perfs > VIEW_PERFORATIONS;
-  const lanes = Array.from({ length: trackCount }, (_, lane) => `<rect x="20" y="${(top + lane * lane + 0.6).toFixed(1)}" width="880" height="${(lane - 1.2).toFixed(1)}" class="film-lane" data-film-lane="${lane}"/>`).join('');
+  const lanes = Array.from({ length: trackCount }, (_, lane) => `<rect x="${STRIP_LEFT}" y="${(top + lane * lane + 0.6).toFixed(1)}" width="${STRIP_WIDTH}" height="${(lane - 1.2).toFixed(1)}" class="film-lane" data-film-lane="${lane}"/>`).join('');
   const head = (horizontal: number, kind: 'record' | 'play') => `<g class="film-fhead film-fhead-${kind}" transform="translate(${horizontal} 0)"${kind === 'play' ? ' data-film-play' : ''}>
       <rect x="-15" y="${top - 18}" width="30" height="${height + 36}" rx="4" fill="url(#film-head)" stroke="#0b1120"/>
       ${Array.from({ length: trackCount }, (_, lane) => {
@@ -259,13 +270,13 @@ function frontSvg(film: Film): string {
       <rect x="-0.8" y="${TIMECODE_TOP}" width="1.6" height="${TIMECODE_HEIGHT}" class="film-gap film-gap-tc lit"/>
       <text y="${top - 22}" class="film-head-lbl film-head-${kind}">${kind.toUpperCase()}${film.stacks > 1 ? ' ODD·EVEN' : ''}</text></g>`;
   return `<svg class="film-front" viewBox="0 0 920 190" preserveAspectRatio="xMidYMid meet">
-    <rect x="20" y="${top - 16}" width="880" height="${height + 32}" rx="3" fill="url(#film-oxide)"/>
-    <g data-film-perfrow>${[top - 10, top + height + 4].map((rowTop) => Array.from({ length: 100 }, (_, perforationIndex) => `<rect x="${20 + perforationIndex * PERFORATION_PIXELS * 2}" y="${rowTop}" width="${PERFORATION_PIXELS * 0.9}" height="6" rx="1.5" fill="#1a1006"/>`).join('')).join('')}</g>
+    <rect x="${STRIP_LEFT}" y="${top - 16}" width="${STRIP_WIDTH}" height="${height + 32}" fill="url(#film-oxide)"/>
+    <g data-film-perfrow>${[top - 10, top + height + 4].map((rowTop) => Array.from({ length: Math.ceil(STRIP_WIDTH / (PERFORATION_PIXELS * 2)) + 1 }, (_, perforationIndex) => `<rect x="${STRIP_LEFT + perforationIndex * PERFORATION_PIXELS * 2}" y="${rowTop}" width="${PERFORATION_PIXELS * 0.9}" height="6" rx="1.5" fill="#1a1006"/>`).join('')).join('')}</g>
     ${lanes}
-    <clipPath id="film-coat"><rect x="20" y="${top - 16}" width="880" height="${height + 32}"/></clipPath>
+    <clipPath id="film-coat"><rect x="${STRIP_LEFT}" y="${top - 16}" width="${STRIP_WIDTH}" height="${height + 32}"/></clipPath>
     <g clip-path="url(#film-coat)"><g class="film-pilot" data-film-tc><path d="${PILOT}"/></g><text x="26" y="${TIMECODE_TOP + TIMECODE_HEIGHT - 1}" class="film-tc-lbl">TC</text>
       <g data-film-splices data-film-scroll></g></g>
-    <clipPath id="film-written"><rect x="${RECORD_HEAD_LEFT}" y="0" width="${900 - RECORD_HEAD_LEFT}" height="190"/></clipPath>
+    <clipPath id="film-written"><rect x="${RECORD_HEAD_LEFT}" y="0" width="${STRIP_RIGHT - RECORD_HEAD_LEFT}" height="190"/></clipPath>
     <g clip-path="url(#film-written)"><g class="film-traces" data-film-scroll>${Array.from({ length: trackCount }, (_, lane) => `<path data-film-trace="${lane}" d=""/>`).join('')}</g></g>
     <line x1="${RECORD_HEAD_LEFT}" y1="${top + height + 22}" x2="${play}" y2="${top + height + 22}" stroke="#fde68a" stroke-width="1.5"/>
     ${Array.from({ length: Math.min(film.offset_perfs, VIEW_PERFORATIONS) + 1 }, (_, perforationIndex) => `<line x1="${RECORD_HEAD_LEFT + perforationIndex * PERFORATION_PIXELS}" y1="${top + height + 18}" x2="${RECORD_HEAD_LEFT + perforationIndex * PERFORATION_PIXELS}" y2="${top + height + (perforationIndex % film.perfs_per_frame ? 22 : 26)}" stroke="#fde68a" stroke-width="1"/>`).join('')}

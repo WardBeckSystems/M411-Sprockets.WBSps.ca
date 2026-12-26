@@ -67,14 +67,15 @@
 .routing-unit .ir-slot.lb-slot > .wbs-mod.wbs-mod { height: 574.2px !important; --wbs-screw-b: var(--wbs-screw); padding-bottom: 26px; }
 /* the EQ trims: screwdriver pots, an aluminium body, the slot turned to the setting */
 /* the FILM machine (film.ts): the transport after the user's drawing, the front view, the screens */
-.lb-mod .film-face { position: absolute; inset: 30px 0 52px; display: flex; flex-direction: column; gap: 4px; padding: 0 4px; }
+.lb-mod .film-face { position: absolute; inset: 30px 0 52px; display: flex; flex-direction: column; gap: 4px; padding: 0; overflow: hidden; }
 /* the drawings share what the screens leave (in their own proportion, 300 : 190), so a wider module never pushes
    the screens onto the foot */
 .lb-mod .film-transport { flex: 300 1 0; min-height: 0; width: 100%; }
-.lb-mod .film-front { flex: 190 1 0; min-height: 0; width: 100%; }
+.lb-mod .film-front { flex: 190 1 0; min-height: 0; width: 100%; overflow: visible; }
 .lb-mod .film-title { font: 700 15px ui-monospace, monospace; fill: var(--wbs-ink, #e6eaee); letter-spacing: 0.06em; }
 .lb-mod .film-lbl { font: 700 10px ui-monospace, monospace; fill: #9aa6b2; text-anchor: middle; letter-spacing: 0.04em; }
 .lb-mod .film-brass { fill: #fbbf24; }
+.lb-mod .film-reel-hole { fill: #1d1e1f; stroke: #7c4d2b; stroke-width: 3; }
 .lb-mod .film-teeth { fill: #fbbf24; }
 .lb-mod .film-head-lbl { font: 700 9px ui-monospace, monospace; text-anchor: middle; fill: #9aa6b2; }
 .lb-mod .film-head-record { fill: #38bdf8; }
