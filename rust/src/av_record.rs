@@ -6,6 +6,11 @@
 //! The audio stays Broadcast WAVE, started and stopped on the exact sample. The video wrapper is made by the outside
 //! recorder, reached only over `/api/x-record` (it can be in another process of the Tap).
 //!
+//! The replay's isolated cameras (X751 `ISO` (isolated camera recording) RECORD, mxl-replay, `/api/x-iso`) are watched, not
+//! started: mxl-replay records its cameras all the time, and a changed `REC` setting applies only at its next start. The
+//! cameras that record at the key press are named in the metadata, and one that stops raises an alarm. Without a
+//! replay the take runs as before.
+//!
 //! What "agree" means here: the video recorder takes no timecode, so its start is measured (the boundary, plus the time
 //! the start command took to be answered). The difference goes in the metadata beside the audio file, and it raises an
 //! alarm when it is more than one video frame.
@@ -68,12 +73,41 @@ impl Video {
     }
 }
 
+/// One camera of the replay (a part of GET /api/x-iso).
+#[derive(Debug, Clone, Default)]
+pub(super) struct Camera {
+    pub label: String,
+    /// Its frames arrive in the replay.
+    pub recording: bool,
+    pub write_error: String,
+}
+
+/// Reads the cameras of the reply of `/api/x-iso`; `None` when the replay is not reachable.
+fn cameras_of(reply: &Value) -> Option<Vec<Camera>> {
+    if !reply["link"]["online"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    let cameras = reply["cameras"].as_array()?;
+    Some(
+        cameras
+            .iter()
+            .map(|camera| Camera {
+                label: camera["label"].as_str().unwrap_or("").into(),
+                recording: camera["recording"].as_bool().unwrap_or(false),
+                write_error: camera["write_error"].as_str().unwrap_or("").into(),
+            })
+            .collect(),
+    )
+}
+
 /// The video recorder, as the record channel drives it. Why: the tests stand in for it.
 pub(super) trait Recorder {
     /// Reads the recorder.
     fn read(&self) -> Result<Video, String>;
     /// Sends the `rec` or `stop` key.
     fn key(&self, key: &str) -> Result<Video, String>;
+    /// Reads the cameras of the replay; `None` when there is no replay to read.
+    fn cameras(&self) -> Option<Vec<Camera>>;
 }
 
 /// The X757 RECORD DESTINATION over the plugin registry.
@@ -99,6 +133,12 @@ impl Recorder for RecordDestination {
     }
     fn key(&self, key: &str) -> Result<Video, String> {
         video_of(wbs_plugin::route_post("/api/x-record", &json!({"key": key}).to_string()))
+    }
+    fn cameras(&self) -> Option<Vec<Camera>> {
+        match wbs_plugin::route_get("/api/x-iso", "") {
+            Some(Ok(wbs_plugin::Reply::Json(200, bytes))) => cameras_of(&serde_json::from_slice(&bytes).ok()?),
+            _ => None,
+        }
     }
 }
 
@@ -157,6 +197,8 @@ pub(super) struct Take {
     video_format: String,
     video_file: String,
     audio_file: String,
+    /// The replay's cameras that recorded at the key press; empty without a replay.
+    replay_cameras: Vec<String>,
     /// The last video length seen, and when it last moved.
     length: (f64, Option<Instant>),
     /// How far the length was behind the clock when the take had settled.
@@ -187,6 +229,7 @@ impl Take {
             video_format: video.format.clone(),
             video_file: String::new(),
             audio_file: String::new(),
+            replay_cameras: Vec::new(),
             length: (0.0, None),
             lag: None,
             alarms: Vec::new(),
@@ -195,6 +238,26 @@ impl Take {
             take.alarm(format!("video format {} cannot be read while it grows: set MKV or Hybrid MP4 in OBS", if video.format.is_empty() { "unknown" } else { &video.format }));
         }
         take
+    }
+
+    /// Keeps the names of the replay's cameras that record now.
+    pub(super) fn note_replay_cameras(&mut self, cameras: Option<Vec<Camera>>) {
+        self.replay_cameras = cameras.unwrap_or_default().into_iter().filter(|camera| camera.recording).map(|camera| camera.label).collect();
+    }
+
+    /// Checks the replay's cameras of this take while it records.
+    pub(super) fn watch_replay(&mut self, cameras: Option<Vec<Camera>>) {
+        if self.phase != Phase::Recording || self.replay_cameras.is_empty() {
+            return;
+        }
+        let Some(cameras) = cameras else { return self.alarm("replay stopped answering".into()) };
+        for label in self.replay_cameras.clone() {
+            match cameras.iter().find(|camera| camera.label == label) {
+                Some(camera) if !camera.write_error.is_empty() => self.alarm(format!("replay camera {label} stopped: {}", camera.write_error)),
+                Some(camera) if camera.recording => {}
+                _ => self.alarm(format!("replay camera {label} stopped")),
+            }
+        }
     }
 
     /// The sample at which both recorders start.
@@ -346,6 +409,7 @@ impl Take {
             "offset_ms": self.offset_milliseconds().map(|offset| (offset * 10.0).round() / 10.0),
             "video_format": self.video_format, "video_fps": self.video_frames_per_second,
             "audio_file": self.audio_file, "video_file": self.video_file,
+            "replay_cameras": self.replay_cameras,
             "alarm": !self.alarms.is_empty(), "alarms": self.alarms,
         })
     }
@@ -398,6 +462,7 @@ pub(super) fn press_record(recorder: &dyn Recorder) -> Result<u64, String> {
     if video.recording {
         return Err("A/V REC: the video recorder already records: stop it first".into());
     }
+    let cameras = recorder.cameras();
     let mut running = lock(take());
     if running.as_ref().is_some_and(|take| take.phase != Phase::Done) {
         return Err("A/V REC is already running".into());
@@ -412,7 +477,8 @@ pub(super) fn press_record(recorder: &dyn Recorder) -> Result<u64, String> {
     if sprockets.armed().is_empty() {
         return Err("A/V REC: no track is armed".into());
     }
-    let new = Take::new(sprockets.now, &sprockets.frame_rate, &video, Instant::now());
+    let mut new = Take::new(sprockets.now, &sprockets.frame_rate, &video, Instant::now());
+    new.note_replay_cameras(cameras);
     sprockets.errors.clear();
     sprockets.start_at = Some(new.start());
     sprockets.stop_at = None;
@@ -460,6 +526,9 @@ pub(super) fn step(recorder: &dyn Recorder, watch: bool) -> bool {
             let video = recorder.read();
             let audio = Audio::of(&lock(state()));
             moved.watch(&audio, &video, Instant::now());
+            if !moved.replay_cameras.is_empty() {
+                moved.watch_replay(recorder.cameras());
+            }
         }
         Phase::Recording | Phase::Done => {}
     }
@@ -510,6 +579,7 @@ mod tests {
     struct StandIn {
         video: RefCell<Video>,
         keys: RefCell<Vec<String>>,
+        cameras: RefCell<Option<Vec<Camera>>>,
     }
 
     impl Recorder for StandIn {
@@ -523,11 +593,14 @@ mod tests {
             video.output_path = if key == "stop" { "/video/take.mkv".into() } else { String::new() };
             Ok(video.clone())
         }
+        fn cameras(&self) -> Option<Vec<Camera>> {
+            self.cameras.borrow().clone()
+        }
     }
 
     fn stand_in(command_milliseconds: f64) -> StandIn {
         let video = Video { online: true, frames_per_second: 25.0, format: "mkv".into(), readable_while_recording: true, disk_free_megabytes: 100_000.0, command_milliseconds, ..Default::default() };
-        StandIn { video: RefCell::new(video), keys: RefCell::new(Vec::new()) }
+        StandIn { video: RefCell::new(video), keys: RefCell::new(Vec::new()), cameras: RefCell::new(None) }
     }
 
     /// A take pressed at sample `now`, with the video started on its boundary.
@@ -626,6 +699,34 @@ mod tests {
         recorder.video.borrow_mut().format = "mp4".into();
         let take = Take::new(0, "25", &recorder.read().unwrap(), Instant::now());
         assert!(take.alarms[0].starts_with("video format mp4 cannot be read"), "{:?}", take.alarms);
+    }
+
+    #[test]
+    fn the_replay_cameras_that_record_are_named_and_watched() {
+        let recorder = stand_in(1.0);
+        let camera = |label: &str, recording: bool| Camera { label: label.into(), recording, write_error: String::new() };
+        let mut take = started(&recorder, Instant::now());
+        take.note_replay_cameras(Some(vec![camera("CAM 1", true), camera("CAM 2", false), camera("CAM 3", true)]));
+        assert_eq!(take.json()["replay_cameras"], json!(["CAM 1", "CAM 3"]));
+        // A camera that did not record at the key press is not part of the take.
+        take.watch_replay(Some(vec![camera("CAM 1", true), camera("CAM 3", true)]));
+        assert!(take.alarms.is_empty(), "{:?}", take.alarms);
+        let full = Camera { write_error: "disk full".into(), ..camera("CAM 3", true) };
+        take.watch_replay(Some(vec![camera("CAM 1", false), full]));
+        take.watch_replay(None);
+        assert_eq!(take.alarms, ["replay camera CAM 1 stopped", "replay camera CAM 3 stopped: disk full", "replay stopped answering"]);
+        // No replay: nothing is named and nothing is watched.
+        let mut alone = started(&stand_in(1.0), Instant::now());
+        alone.note_replay_cameras(None);
+        alone.watch_replay(None);
+        assert!(alone.alarms.is_empty() && alone.json()["replay_cameras"] == json!([]));
+    }
+
+    #[test]
+    fn a_reply_of_the_replay_is_read_only_when_it_is_reachable() {
+        let reply = json!({"link": {"online": true}, "cameras": [{"label": "CAM 1", "recording": true, "write_error": ""}]});
+        assert_eq!(cameras_of(&reply).map(|cameras| (cameras.len(), cameras[0].recording)), Some((1, true)));
+        assert!(cameras_of(&json!({"link": {"online": false}, "cameras": []})).is_none());
     }
 
     /// The key against the machine's own state: the audio is armed on the boundary, rolls and stops on the exact sample.
