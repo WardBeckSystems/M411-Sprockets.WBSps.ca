@@ -4,7 +4,7 @@
  * tracks, the time of day as timecode, and the capture to Broadcast WAVE files cut each ten minutes with one second of
  * overlap.
  *
- * Why a separate file: all modules of the rack read the same state. It polls each 100 milliseconds while the tab shows (one
+ * Why a separate file: all modules of the rack read the same state. It polls each 250 milliseconds while the tab shows (one
  * request at a time). Between polls, the timecode and the film continue from the last answer of the Tap. index.ts,
  * FILM.ts, film-trace.ts, TRANSPORT.ts and M411.ts use it.
  */
@@ -88,7 +88,7 @@ class SprocketsClient {
   private listeners = new Set<() => void>();
   private shape = '';
   /** The poll timer, while a view that watches shows (lazy: nothing while no view shows). */
-  private timer = new ShownTimer(100, () => void this.poll());
+  private timer = new ShownTimer(250, () => void this.poll());
   private busy = false;
 
   /** Adds a listener for a change of the shape of the state. */
