@@ -1,5 +1,80 @@
 # SPROCKETS: the recorder and player
 
+<!-- made:blocks -->
+## Block diagrams
+
+Solid lines: audio or data. Dotted lines: side chain or control. What each block does: [BLOCKS.md](BLOCKS.md).
+
+### M411 Transcription Preamplifier
+
+```mermaid
+flowchart LR
+    M411__input(["TRACK INPUT"])
+    M411__channel(("CHANNEL PICK"))
+    M411__meter_in>"INPUT PEAKS"]
+    M411__gain[/"GAIN"\]
+    M411__low["LOW SHELF"]
+    M411__high["HIGH SHELF"]
+    M411__gap["GAP PEAK"]
+    M411__lowpass["SCRATCH FILTER"]
+    M411__scratch{{"SCRATCH SWITCH"}}
+    M411__meter>"TRACK METER"]
+    M411__head(["RECORD HEAD"])
+    M411__input --> M411__channel
+    M411__channel --> M411__gain
+    M411__gain --> M411__low
+    M411__low --> M411__high
+    M411__high --> M411__gap
+    M411__gap --> M411__scratch
+    M411__gap --> M411__lowpass
+    M411__lowpass --> M411__scratch
+    M411__input --> M411__meter_in
+    M411__scratch --> M411__meter
+    M411__scratch --> M411__head
+```
+
+### M411 FILM SPROCKETS Film and Heads
+
+```mermaid
+flowchart LR
+    M411_FILM__tracks(["TRACK SIGNALS"])
+    M411_FILM__record>"RECORD HEAD"]
+    M411_FILM__film["FILM LOOP"]
+    M411_FILM__play>"PLAY HEAD"]
+    M411_FILM__flow(["PLAY FLOW"])
+    M411__scratch --> M411_FILM__tracks
+    M411_FILM__tracks --> M411_FILM__film
+    M411_FILM__film --> M411_FILM__play
+    M411_FILM__play --> M411_FILM__flow
+    M411_FILM__tracks --> M411_FILM__record
+    M411__scratch["M411 · SCRATCH SWITCH"]:::outside
+    classDef outside stroke-dasharray: 4 4
+```
+
+### M411 TRANSPORT SPROCKETS Transport
+
+```mermaid
+flowchart LR
+    M411_TRANSPORT__clock(["HOUSE CLOCK"])
+    M411_TRANSPORT__gate[["IN OUT GATE"]]
+    M411_TRANSPORT__arm{{"TRACK ARM"}}
+    M411_TRANSPORT__cut["FILE CUTTER"]
+    M411_TRANSPORT__pcm["24 BIT PACK"]
+    M411_TRANSPORT__files(["WAVE FILES"])
+    M411_TRANSPORT__video[["A/V RECORD"]]
+    M411_TRANSPORT__clock -.-> M411_TRANSPORT__gate
+    M411_TRANSPORT__gate -.-> M411_TRANSPORT__cut
+    M411_TRANSPORT__video -.-> M411_TRANSPORT__gate
+    M411__scratch --> M411_TRANSPORT__arm
+    M411_TRANSPORT__arm --> M411_TRANSPORT__cut
+    M411_TRANSPORT__cut --> M411_TRANSPORT__pcm
+    M411_TRANSPORT__pcm --> M411_TRANSPORT__files
+    M411__scratch["M411 · SCRATCH SWITCH"]:::outside
+    classDef outside stroke-dasharray: 4 4
+```
+
+<!-- /made:blocks -->
+
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|

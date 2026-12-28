@@ -1,0 +1,310 @@
+{
+ "format": 1,
+ "devices": [
+  {
+   "device": "M411",
+   "title": "Transcription Preamplifier",
+   "plugin": "sprockets",
+   "source": [
+    "rust/src/engine.rs",
+    "rust/src/dsp.rs",
+    "rust/src/lib.rs",
+    "rust/src/mix_follow.rs",
+    "rust/src/plugin.rs",
+    "rust/src/av_record.rs",
+    "module.json"
+   ],
+   "blocks": [
+    {
+     "id": "input",
+     "label": "TRACK INPUT",
+     "role": "input",
+     "does": "the track's MXL flow at 48 kHz; at most 2 s of catch up",
+     "parameters": [
+      "sprockets/N/input"
+     ]
+    },
+    {
+     "id": "channel",
+     "label": "CHANNEL PICK",
+     "role": "mixer",
+     "does": "one channel of the flow, or channel 0: the average of all"
+    },
+    {
+     "id": "meter_in",
+     "label": "INPUT PEAKS",
+     "role": "meter",
+     "does": "peak of each channel of the source"
+    },
+    {
+     "id": "gain",
+     "label": "GAIN",
+     "role": "gain",
+     "does": "-20 to +20 dB in 0.5 dB steps",
+     "parameters": [
+      "sprockets/N/gain"
+     ]
+    },
+    {
+     "id": "low",
+     "label": "LOW SHELF",
+     "role": "filter",
+     "does": "100 Hz shelf, -6 to +6 dB; 0 dB is out of circuit"
+    },
+    {
+     "id": "high",
+     "label": "HIGH SHELF",
+     "role": "filter",
+     "does": "5 kHz shelf, -6 to +6 dB; 0 dB is out of circuit"
+    },
+    {
+     "id": "gap",
+     "label": "GAP PEAK",
+     "role": "filter",
+     "does": "peak of Q 2, 0 to 5.5 dB, moving from 20 kHz down to 10 kHz as it rises"
+    },
+    {
+     "id": "lowpass",
+     "label": "SCRATCH FILTER",
+     "role": "filter",
+     "does": "third order low-pass at 5 kHz (a biquad, then one pole); always runs"
+    },
+    {
+     "id": "scratch",
+     "label": "SCRATCH SWITCH",
+     "role": "switch",
+     "does": "takes the filtered or the unfiltered signal",
+     "parameters": [
+      "sprockets/N/scratch"
+     ]
+    },
+    {
+     "id": "meter",
+     "label": "TRACK METER",
+     "role": "meter",
+     "does": "peak and RMS (root mean square) of the block"
+    },
+    {
+     "id": "head",
+     "label": "RECORD HEAD",
+     "role": "output",
+     "does": "wbs-sprockets, one channel for each track (8, up to 64)"
+    }
+   ],
+   "connections": [
+    [
+     "input",
+     "channel"
+    ],
+    [
+     "channel",
+     "gain"
+    ],
+    [
+     "gain",
+     "low"
+    ],
+    [
+     "low",
+     "high"
+    ],
+    [
+     "high",
+     "gap"
+    ],
+    [
+     "gap",
+     "scratch"
+    ],
+    [
+     "gap",
+     "lowpass"
+    ],
+    [
+     "lowpass",
+     "scratch"
+    ],
+    [
+     "input",
+     "meter_in"
+    ],
+    [
+     "scratch",
+     "meter"
+    ],
+    [
+     "scratch",
+     "head"
+    ]
+   ]
+  },
+  {
+   "device": "M411 FILM",
+   "title": "SPROCKETS Film and Heads",
+   "plugin": "sprockets",
+   "source": [
+    "rust/src/engine.rs",
+    "rust/src/dsp.rs",
+    "rust/src/lib.rs",
+    "rust/src/mix_follow.rs",
+    "rust/src/plugin.rs",
+    "rust/src/av_record.rs",
+    "module.json"
+   ],
+   "blocks": [
+    {
+     "id": "tracks",
+     "label": "TRACK SIGNALS",
+     "role": "input",
+     "does": "the processed tracks of the M411 modules"
+    },
+    {
+     "id": "record",
+     "label": "RECORD HEAD",
+     "role": "meter",
+     "does": "peak of each track as it goes onto the film"
+    },
+    {
+     "id": "film",
+     "label": "FILM LOOP",
+     "role": "delay",
+     "does": "5 s ring; the play head is 24 perforations behind by default (16, 35 or 70 mm format by the track count; 24 or 25 film frames a second)"
+    },
+    {
+     "id": "play",
+     "label": "PLAY HEAD",
+     "role": "meter",
+     "does": "peak of each played channel"
+    },
+    {
+     "id": "flow",
+     "label": "PLAY FLOW",
+     "role": "output",
+     "does": "wbs-sprockets-play"
+    }
+   ],
+   "connections": [
+    [
+     "M411:scratch",
+     "tracks"
+    ],
+    [
+     "tracks",
+     "film"
+    ],
+    [
+     "film",
+     "play"
+    ],
+    [
+     "play",
+     "flow"
+    ],
+    [
+     "tracks",
+     "record"
+    ]
+   ]
+  },
+  {
+   "device": "M411 TRANSPORT",
+   "title": "SPROCKETS Transport",
+   "plugin": "sprockets",
+   "source": [
+    "rust/src/engine.rs",
+    "rust/src/dsp.rs",
+    "rust/src/lib.rs",
+    "rust/src/mix_follow.rs",
+    "rust/src/plugin.rs",
+    "rust/src/av_record.rs",
+    "module.json"
+   ],
+   "blocks": [
+    {
+     "id": "clock",
+     "label": "HOUSE CLOCK",
+     "role": "generator",
+     "does": "wall time paced by the steady clock; NTP (Network Time Protocol) status read every 10 s"
+    },
+    {
+     "id": "gate",
+     "label": "IN OUT GATE",
+     "role": "control",
+     "does": "capture rolls at once, or waits for the IN timecode and stops at the OUT timecode; 24, 25, 29.97, 30 or 100 frames (default 100)",
+     "parameters": [
+      "sprockets/capture",
+      "sprockets/fps",
+      "sprockets/in",
+      "sprockets/out"
+     ]
+    },
+    {
+     "id": "arm",
+     "label": "TRACK ARM",
+     "role": "switch",
+     "does": "only armed tracks are written",
+     "parameters": [
+      "sprockets/N/arm"
+     ]
+    },
+    {
+     "id": "cut",
+     "label": "FILE CUTTER",
+     "role": "processor",
+     "does": "a new file every 10 minutes of the day or when the armed tracks change; 1 s overlap"
+    },
+    {
+     "id": "pcm",
+     "label": "24 BIT PACK",
+     "role": "processor",
+     "does": "clipped to full scale and packed as 24 bit PCM (pulse code modulation)"
+    },
+    {
+     "id": "files",
+     "label": "WAVE FILES",
+     "role": "output",
+     "does": "Broadcast Wave files with the timecode, and a JSON sidecar of the mix"
+    },
+    {
+     "id": "video",
+     "label": "A/V RECORD",
+     "role": "control",
+     "does": "A/V REC starts audio and the X757 video recorder on one frame boundary, at least 0.5 s ahead, and raises alarms"
+    }
+   ],
+   "connections": [
+    [
+     "clock",
+     "gate",
+     "control"
+    ],
+    [
+     "gate",
+     "cut",
+     "control"
+    ],
+    [
+     "video",
+     "gate",
+     "control"
+    ],
+    [
+     "M411:scratch",
+     "arm"
+    ],
+    [
+     "arm",
+     "cut"
+    ],
+    [
+     "cut",
+     "pcm"
+    ],
+    [
+     "pcm",
+     "files"
+    ]
+   ]
+  }
+ ]
+}

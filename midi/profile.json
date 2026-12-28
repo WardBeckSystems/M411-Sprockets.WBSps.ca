@@ -33,7 +33,8 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State"
+        "State",
+        "X-Blocks"
       ],
       "parameters": [
         {
@@ -86,6 +87,276 @@
         {
           "path": "sprockets/out",
           "kind": "text"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "M411/input",
+          "label": "TRACK INPUT",
+          "role": "input",
+          "parameters": [
+            "sprockets/N/input"
+          ]
+        },
+        {
+          "name": "M411/channel",
+          "label": "CHANNEL PICK",
+          "role": "mixer",
+          "parameters": []
+        },
+        {
+          "name": "M411/meter_in",
+          "label": "INPUT PEAKS",
+          "role": "meter",
+          "parameters": []
+        },
+        {
+          "name": "M411/gain",
+          "label": "GAIN",
+          "role": "gain",
+          "parameters": [
+            "sprockets/N/gain"
+          ]
+        },
+        {
+          "name": "M411/low",
+          "label": "LOW SHELF",
+          "role": "filter",
+          "parameters": []
+        },
+        {
+          "name": "M411/high",
+          "label": "HIGH SHELF",
+          "role": "filter",
+          "parameters": []
+        },
+        {
+          "name": "M411/gap",
+          "label": "GAP PEAK",
+          "role": "filter",
+          "parameters": []
+        },
+        {
+          "name": "M411/lowpass",
+          "label": "SCRATCH FILTER",
+          "role": "filter",
+          "parameters": []
+        },
+        {
+          "name": "M411/scratch",
+          "label": "SCRATCH SWITCH",
+          "role": "switch",
+          "parameters": [
+            "sprockets/N/scratch"
+          ]
+        },
+        {
+          "name": "M411/meter",
+          "label": "TRACK METER",
+          "role": "meter",
+          "parameters": []
+        },
+        {
+          "name": "M411/head",
+          "label": "RECORD HEAD",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M411 FILM/tracks",
+          "label": "TRACK SIGNALS",
+          "role": "input",
+          "parameters": []
+        },
+        {
+          "name": "M411 FILM/record",
+          "label": "RECORD HEAD",
+          "role": "meter",
+          "parameters": []
+        },
+        {
+          "name": "M411 FILM/film",
+          "label": "FILM LOOP",
+          "role": "delay",
+          "parameters": []
+        },
+        {
+          "name": "M411 FILM/play",
+          "label": "PLAY HEAD",
+          "role": "meter",
+          "parameters": []
+        },
+        {
+          "name": "M411 FILM/flow",
+          "label": "PLAY FLOW",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M411 TRANSPORT/clock",
+          "label": "HOUSE CLOCK",
+          "role": "generator",
+          "parameters": []
+        },
+        {
+          "name": "M411 TRANSPORT/gate",
+          "label": "IN OUT GATE",
+          "role": "control",
+          "parameters": [
+            "sprockets/capture",
+            "sprockets/fps",
+            "sprockets/in",
+            "sprockets/out"
+          ]
+        },
+        {
+          "name": "M411 TRANSPORT/arm",
+          "label": "TRACK ARM",
+          "role": "switch",
+          "parameters": [
+            "sprockets/N/arm"
+          ]
+        },
+        {
+          "name": "M411 TRANSPORT/cut",
+          "label": "FILE CUTTER",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M411 TRANSPORT/pcm",
+          "label": "24 BIT PACK",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M411 TRANSPORT/files",
+          "label": "WAVE FILES",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M411 TRANSPORT/video",
+          "label": "A/V RECORD",
+          "role": "control",
+          "parameters": []
+        }
+      ],
+      "connections": [
+        {
+          "source": "M411/input",
+          "destination": "M411/channel",
+          "control": false
+        },
+        {
+          "source": "M411/channel",
+          "destination": "M411/gain",
+          "control": false
+        },
+        {
+          "source": "M411/gain",
+          "destination": "M411/low",
+          "control": false
+        },
+        {
+          "source": "M411/low",
+          "destination": "M411/high",
+          "control": false
+        },
+        {
+          "source": "M411/high",
+          "destination": "M411/gap",
+          "control": false
+        },
+        {
+          "source": "M411/gap",
+          "destination": "M411/scratch",
+          "control": false
+        },
+        {
+          "source": "M411/gap",
+          "destination": "M411/lowpass",
+          "control": false
+        },
+        {
+          "source": "M411/lowpass",
+          "destination": "M411/scratch",
+          "control": false
+        },
+        {
+          "source": "M411/input",
+          "destination": "M411/meter_in",
+          "control": false
+        },
+        {
+          "source": "M411/scratch",
+          "destination": "M411/meter",
+          "control": false
+        },
+        {
+          "source": "M411/scratch",
+          "destination": "M411/head",
+          "control": false
+        },
+        {
+          "source": "M411/scratch",
+          "destination": "M411 FILM/tracks",
+          "control": false
+        },
+        {
+          "source": "M411 FILM/tracks",
+          "destination": "M411 FILM/film",
+          "control": false
+        },
+        {
+          "source": "M411 FILM/film",
+          "destination": "M411 FILM/play",
+          "control": false
+        },
+        {
+          "source": "M411 FILM/play",
+          "destination": "M411 FILM/flow",
+          "control": false
+        },
+        {
+          "source": "M411 FILM/tracks",
+          "destination": "M411 FILM/record",
+          "control": false
+        },
+        {
+          "source": "M411 TRANSPORT/clock",
+          "destination": "M411 TRANSPORT/gate",
+          "control": true
+        },
+        {
+          "source": "M411 TRANSPORT/gate",
+          "destination": "M411 TRANSPORT/cut",
+          "control": true
+        },
+        {
+          "source": "M411 TRANSPORT/video",
+          "destination": "M411 TRANSPORT/gate",
+          "control": true
+        },
+        {
+          "source": "M411/scratch",
+          "destination": "M411 TRANSPORT/arm",
+          "control": false
+        },
+        {
+          "source": "M411 TRANSPORT/arm",
+          "destination": "M411 TRANSPORT/cut",
+          "control": false
+        },
+        {
+          "source": "M411 TRANSPORT/cut",
+          "destination": "M411 TRANSPORT/pcm",
+          "control": false
+        },
+        {
+          "source": "M411 TRANSPORT/pcm",
+          "destination": "M411 TRANSPORT/files",
+          "control": false
         }
       ]
     }
