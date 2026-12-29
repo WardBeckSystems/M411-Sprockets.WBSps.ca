@@ -51,7 +51,8 @@ export function transportFace(state: Sprockets, on: boolean): string {
   const troubles = [sprockets.refusal(), ...(state.av?.alarms ?? []), state.error].filter(Boolean)
     .map((text) => `<li class="lb-err" title="${escapeMarkup(text)}">${escapeMarkup(text)}</li>`).join('');
   const face = panelHtml({ id: 'TRANSPORT' }, TRANSPORT_PANEL, { fps: Math.max(0, FRAME_RATES.indexOf(state.fps)), in: !!state.in, out: !!state.out, capture: state.capture, av: !!state.av?.running })
-    .replace(/<\/div>$/, [
+    // A function, not a string: in a replacement string `$` patterns in a file path, a folder or an error would copy panel markup.
+    .replace(/<\/div>$/, () => [
       over('lb-tc', 4, 124, 77.28, 108, `<span data-lb-tc>${dotMatrix('--:--:--:--')}</span>`, 'title="UTC as timecode at the rate below: this machine\'s clock kept by NTP"'),
       over('lb-field', 18, 85.5, 77.28, 78.5, `<input type="text" class="lb-tcin" data-lb-tcin="in" value="${escapeMarkup(state.in)}" placeholder="--:--:--:--" spellcheck="false" aria-label="IN timecode"${sprockets.online ? '' : ' disabled'}>`),
       over('lb-field', 18, 69.5, 77.28, 62.5, `<input type="text" class="lb-tcin" data-lb-tcin="out" value="${escapeMarkup(state.out)}" placeholder="--:--:--:--" spellcheck="false" aria-label="OUT timecode"${sprockets.online ? '' : ' disabled'}>`),

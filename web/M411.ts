@@ -50,7 +50,8 @@ export function trackAmplifierFace(track: Track, on: boolean, openFile: LbFile |
   const name = !on ? 'NO TAP' : track.arm && openFile ? fileClock(openFile.path) : track.arm ? 'ARMED' : '--------';
   const inTitle = `INPUT: ${on ? (track.flow ? `${track.label || track.flow}, ${track.ch ? `channel ${track.ch}` : 'the mono sum'}` : 'none') : 'start the Ward-Beck Audio Tap'} (click to choose)`;
   const face = panelHtml({ id: `TRK${track.n}` }, M411_PANEL, { arm: track.arm, gain_db: track.gain_db, scratch: track.scratch })
-      .replace(/<\/div>$/, `<div class="lb-screen" style="left:6%;width:88%;top:${((128 - 126.5) / 124 * 100).toFixed(2)}%;height:${(7 / 124 * 100).toFixed(2)}%" title="${escapeMarkup(track.arm && openFile ? `${openFile.path} · ${inTitle}` : inTitle)}">${dotMatrix(name, 8)}</div>`
+      // A function, not a string: in a replacement string `$` patterns in a flow label or a file path would copy panel markup into the title.
+      .replace(/<\/div>$/, () => `<div class="lb-screen" style="left:6%;width:88%;top:${((128 - 126.5) / 124 * 100).toFixed(2)}%;height:${(7 / 124 * 100).toFixed(2)}%" title="${escapeMarkup(track.arm && openFile ? `${openFile.path} · ${inTitle}` : inTitle)}">${dotMatrix(name, 8)}</div>`
         // The small square VU of the track under SCRATCH, with its tape on the black of the meter (user, 2026-12-08:
         // "replace the bar meter and the knob … those knobs did nothing … a small VU meter square … the masking tape over the meter").
         + `<div class="ir-vusq lb-vu" data-lb-vu="${track.n}" style="left:50%;top:${((128 - 34) / 124 * 100).toFixed(2)}%">${squareVuSvg()}`
