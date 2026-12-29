@@ -1,0 +1,8 @@
+{
+ "clippy::cognitive_complexity | rust/src/engine.rs | worker": [
+  30
+ ],
+ "clippy::cognitive_complexity | rust/src/lib.rs | post": [
+  33
+ ]
+}
