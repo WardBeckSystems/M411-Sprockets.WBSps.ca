@@ -7,16 +7,20 @@
 use super::broadcast_wave::{broadcast_wave_header, Command};
 use super::dsp::{Biquad, Scratch, Shape};
 use super::timecode::{date_of, timecode_zone_offset, local_zone_offset, timecode_label, wall, Follow, Pace, RECORD_FRAME_RATE};
-use super::{lock, state, FileRow, Mode, Sprockets, CHUNK, DAY, FILM_CHANNELS, FILM_FLOW, FILM_RING_SECONDS, FLOW, GAP_DECIBELS, MOST_CATCH_UP, OVERLAP, RATE_SAMPLES, RATE, TRACKS};
+use super::{lock, state, FileRow, Mode, Sprockets, CHUNK, DAY, FILM_CHANNELS, FILM_FLOW, FILM_RING_SECONDS, FLOW, GAP_DECIBELS, MOST_CATCH_UP, OVERLAP, RATE_SAMPLES, RATE, Track, TRACKS};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
+use wbs_rackio::block_loop::{BlockWorker, Every};
 use wbs_rackio::{Reader, RING_S};
 
 // ── the engine ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The time between two passes of the audio thread.
+const PASS_PERIOD: Duration = Duration::from_millis(5);
 
 /// The input of one track: its flow, its reader and the read position.
 #[derive(Default)]
@@ -121,214 +125,422 @@ fn close_file(sprockets: &mut Sprockets, commands: &Sender<Command>, recording: 
     }
 }
 
-/// The audio loop: each 5 milliseconds it processes the samples that the clock has made.
-///
-/// Why: one thread keeps the tracks, the film and the cuts in step with the MXL (Media eXchange Layer) clock.
-pub(super) fn worker(commands: Sender<Command>) {
-    let out = {
-        let mxl_engine = engine();
-        let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), FLOW, "SPROCKETS record head (M411 ×8)", RATE, TRACKS, RATE as usize * RING_S, 256, "rack"));
-        wbs_mxl::register_flow(flow.clone());
-        flow
-    };
-    let record_flow = |track_count: usize| {
-        let mxl_engine = engine();
-        let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), FLOW, &format!("SPROCKETS record head (M411 ×{track_count})"), RATE, track_count, RATE as usize * RING_S, 256, "rack"));
-        wbs_mxl::register_flow(flow.clone());
-        flow
-    };
-    let mut out = out;
-    wbs_log::info("sprockets", &format!("SPROCKETS: M411 tracks; files cut every {} min, {} s overlap", CHUNK / RATE_SAMPLES / 60, OVERLAP / RATE_SAMPLES));
-    let film_flow = |channel: usize| {
-        let mxl_engine = engine();
-        let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), FILM_FLOW, &format!("SPROCKETS play head ({channel} tracks)"), RATE, channel, RATE as usize * RING_S, 256, "rack"));
-        wbs_mxl::register_flow(flow.clone());
-        flow
-    };
-    let mut film_channels = FILM_CHANNELS;
-    let mut film_out = film_flow(film_channels);
-    let film_length = FILM_RING_SECONDS * RATE as usize;
-    let mut film: Vec<Vec<f32>> = vec![vec![0.0; film_length]; film_channels];
-    let mut film_write = 0usize;
-    let mut inputs: Vec<In> = (0..TRACKS).map(|_| In::default()).collect();
-    let mut scratch_filters: Vec<Scratch> = vec![Scratch::new(); TRACKS];
-    let mut equalisers: Vec<[Biquad; 3]> = vec![[Biquad::default(); 3]; TRACKS];
-    let epoch = Instant::now();
-    let steady = || (epoch.elapsed().as_nanos() * RATE_SAMPLES as u128 / 1_000_000_000) as u64;
-    let mut time = wall();
-    let mut pace = Pace::new(steady(), time);
-    let mut tries = Instant::now() - Duration::from_secs(10);
-    let mut asked = Instant::now() - Duration::from_secs(60);
-    let mut offset = timecode_zone_offset((time / RATE_SAMPLES) as i64);
-    let (mut current, mut tail): (Option<Recording>, Option<Recording>) = (None, None);
-    let mut next_id = 1u64;
-    loop {
-        std::thread::sleep(Duration::from_millis(5));
-        // The receivers and the zone offset (each second, or after a change), and the NTP (Network Time Protocol) lock (each 10 seconds).
-        {
-            let mut sprockets = lock(state());
-            if sprockets.dirty || tries.elapsed() >= Duration::from_secs(1) {
-                sprockets.dirty = false;
-                tries = Instant::now();
-                offset = timecode_zone_offset((time / RATE_SAMPLES) as i64);
-                let mut errors = Vec::new();
-                // As many amplifiers as tracks.
-                let track_count = sprockets.tracks.len();
-                if inputs.len() != track_count {
-                    inputs.resize_with(track_count, In::default);
-                    scratch_filters.resize(track_count, Scratch::new());
-                    equalisers.resize(track_count, [Biquad::default(); 3]);
-                    out = record_flow(track_count);
-                    wbs_log::info("sprockets", &format!("SPROCKETS: {track_count} tracks, {} film", sprockets.film.format()));
-                }
-                for (track_index, input) in inputs.iter_mut().enumerate() {
-                    let want = sprockets.tracks[track_index].flow.clone();
-                    if input.source != want {
-                        *input = In { source: want.clone(), ..In::default() };
-                    }
-                    if !want.is_empty() && input.reader.is_none() {
-                        match Reader::open(&want) {
-                            Some(reader) => {
-                                input.cursor = reader.head().unwrap_or(0);
-                                if reader.rate() != RATE {
-                                    errors.push(format!("TRK {}: {} Hz (SPROCKETS runs at {RATE})", track_index + 1, reader.rate()));
-                                }
-                                sprockets.tracks[track_index].label = reader.label();
-                                input.reader = Some(reader);
-                            }
-                            None => errors.push(format!("TRK {}: {want} not found", track_index + 1)),
-                        }
-                    }
-                }
-                // The input of the machine: its name.
-                if !sprockets.film.input.is_empty() && sprockets.film.input_label.is_empty() {
-                    if let Some(reader) = Reader::open(&sprockets.film.input) { sprockets.film.input_label = reader.label(); }
-                }
-                // Keep the errors of the writer. Replace the errors of the receivers.
-                sprockets.errors.retain(|error| !error.starts_with("TRK ") && !error.starts_with("FILM: "));
-                sprockets.errors.extend(errors);
-            }
-        }
-        if asked.elapsed() >= Duration::from_secs(10) {
-            asked = Instant::now();
-            let time_status = wbs_plugin::services::ntp().status();
-            let synced = time_status.get("synchronized").and_then(Value::as_bool).unwrap_or(false);
-            let offset = time_status.pointer("/status/offset").or_else(|| time_status.get("offset")).and_then(Value::as_str).unwrap_or_default().to_string();
-            let mut sprockets = lock(state());
-            sprockets.synced = synced;
-            sprockets.time_protocol_offset = offset;
-        }
-        // The samples owed (at most one second), and the timecode they start at (#39: a stall is not a clock step).
-        let Some((start_time, sample_count, follow)) = pace.pass(steady(), wall()) else { continue };
-        time = start_time;
-        let sample_count = sample_count as usize;
-        match follow {
-            Follow::On => {}
-            Follow::Late(samples) => wbs_log::info("sprockets", &format!("late by {:.0} ms: timecode follows", samples as f64 * 1000.0 / RATE_SAMPLES as f64)),
-            Follow::Slewed(samples) => wbs_log::info("sprockets", &format!("clock drifted {:+.1} ms: timecode follows", samples as f64 * 1000.0 / RATE_SAMPLES as f64)),
-            Follow::Stepped(samples) => wbs_log::warn("sprockets", &format!("clock stepped {:+.1} ms: timecode follows", samples as f64 * 1000.0 / RATE_SAMPLES as f64)),
-        }
+/// Makes and registers an MXL (Media eXchange Layer) output flow of `channel_count` channels.
+fn output_flow(flow_id: &str, label: &str, channel_count: usize) -> Arc<MxlFlow> {
+    let mxl_engine = engine();
+    let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), flow_id, label, RATE, channel_count, RATE as usize * RING_S, 256, "rack"));
+    wbs_mxl::register_flow(flow.clone());
+    flow
+}
 
-        let mut sprockets = lock(state());
-        // The tracks: GAIN, the equaliser trims, SCRATCH, then the output flow.
-        let track_count = sprockets.tracks.len().min(inputs.len());
-        let mut track_outputs: Vec<Vec<f64>> = Vec::with_capacity(track_count);
-        for track_index in 0..track_count {
-            let (channel, gain, scratch) = (sprockets.tracks[track_index].channel, 10f64.powf(sprockets.tracks[track_index].gain_decibels / 20.0), sprockets.tracks[track_index].scratch);
-            equalisers[track_index][0].tune(Shape::Low, 100.0, 0.7, sprockets.tracks[track_index].low_decibels);
-            equalisers[track_index][1].tune(Shape::High, 5000.0, 0.7, sprockets.tracks[track_index].high_decibels);
-            let gap = sprockets.tracks[track_index].gap_decibels;
-            equalisers[track_index][2].tune(Shape::Peak, 20000.0 - 10000.0 * gap / GAP_DECIBELS, 2.0, gap);
-            let mut peaks = std::mem::take(&mut sprockets.tracks[track_index].inputs);
-            let mut track_output = inputs[track_index].take(sample_count, channel, &mut peaks);
-            sprockets.tracks[track_index].inputs = peaks;
-            let (mut peak, mut square_sum) = (0.0f64, 0.0f64);
-            for sample in track_output.iter_mut() {
-                let [low_shelf, high_shelf, gap_peak] = &mut equalisers[track_index];
-                let equalised = gap_peak.run(high_shelf.run(low_shelf.run(*sample * gain)));
-                let scratched = scratch_filters[track_index].run(equalised);
-                *sample = if scratch { scratched } else { equalised };
-                peak = peak.max(sample.abs());
-                square_sum += *sample * *sample;
-            }
-            sprockets.tracks[track_index].peak = peak;
-            sprockets.tracks[track_index].rms = (square_sum / sample_count as f64).sqrt();
-            track_outputs.push(track_output);
-        }
-        wbs_mxl::write_planar(&out, &track_outputs);
-        // The FILM: the RECORD head puts each channel on the film. The PLAY head reads it back after the offset.
-        {
-            let (samples_per_perforation, offset) = (sprockets.film.samples_per_perforation(&sprockets.frame_rate), sprockets.film.offset_perforations as f64);
-            let delay = ((offset * samples_per_perforation).round() as usize).min(film_length - MOST_CATCH_UP.min(film_length / 2));
-            // N tracks: the heads are as wide as the amplifiers. A new width makes a new film (and a new PLAY flow).
-            let want = track_count.max(1);
-            if want != film_channels {
-                film_channels = want;
-                film = vec![vec![0.0; film_length]; film_channels];
-                film_out = film_flow(film_channels);
-                wbs_log::info("sprockets", &format!("FILM: {film_channels}-track heads"));
-            }
-            sprockets.film.tracks = film_channels;
-            sprockets.film.input_peaks = track_outputs.iter().map(|value| value.iter().fold(0.0f64, |most, sample| most.max(sample.abs()))).collect();
-            let track_samples = &track_outputs;
-            let mut play = vec![vec![0.0f64; sample_count]; film_channels];
-            let mut output_peaks = vec![0.0f64; film_channels];
-            for sample_index in 0..sample_count {
-                let write_position = (film_write + sample_index) % film_length;
-                let read_position = (write_position + film_length - delay) % film_length;
-                for channel_index in 0..film_channels {
-                    film[channel_index][write_position] = track_samples.get(channel_index).map_or(0.0, |value| value[sample_index]) as f32;
-                    let value = film[channel_index][read_position] as f64;
-                    play[channel_index][sample_index] = value;
-                    output_peaks[channel_index] = output_peaks[channel_index].max(value.abs());
-                }
-            }
-            film_write = (film_write + sample_count) % film_length;
-            sprockets.film.output_peaks = output_peaks;
-            sprockets.film.perforations_run += sample_count as f64 / samples_per_perforation;
-            wbs_mxl::write_planar(&film_out, &play);
-        }
+/// Makes the flow of the record head, `track_count` tracks wide.
+fn record_flow(track_count: usize) -> Arc<MxlFlow> {
+    output_flow(FLOW, &format!("SPROCKETS record head (M411 ×{track_count})"), track_count)
+}
 
-        // The capture, sample by sample: IN and OUT, the 10-minute cuts, a change of the armed tracks, the tail of the overlap.
-        let armed = sprockets.armed();
-        for (sample_index, sample_time) in (time..time + sample_count as u64).enumerate() {
-            let samples_of_day = ((sample_time as i64 + offset * RATE_SAMPLES as i64).rem_euclid(DAY as i64)) as u64;
-            sprockets.gate(sample_time, samples_of_day);
-            let roll = sprockets.mode == Mode::Roll && !armed.is_empty();
-            if !roll {
-                if let Some(mut recording) = current.take() { close_file(&mut sprockets, &commands, &mut recording); }
-            } else if current.as_ref().is_none_or(|recording| samples_of_day.is_multiple_of(CHUNK) || recording.tracks != armed) {
-                // Cut: the old file continues for one second. The new file starts here.
-                if let Some(mut recording) = tail.take() { close_file(&mut sprockets, &commands, &mut recording); }
-                if let Some(mut recording) = current.take() {
-                    recording.end = Some(sample_time + OVERLAP);
-                    tail = Some(recording);
+/// Makes the flow of the play head, `channel_count` tracks wide.
+fn play_flow(channel_count: usize) -> Arc<MxlFlow> {
+    output_flow(FILM_FLOW, &format!("SPROCKETS play head ({channel_count} tracks)"), channel_count)
+}
+
+/// What one track keeps from pass to pass: its input, SCRATCH and the three equaliser trims.
+struct TrackChain {
+    input: In,
+    scratch_filter: Scratch,
+    equalisers: [Biquad; 3],
+}
+
+impl TrackChain {
+    /// Makes a track with no input and its filters at rest.
+    fn new() -> TrackChain {
+        TrackChain { input: In::default(), scratch_filter: Scratch::new(), equalisers: [Biquad::default(); 3] }
+    }
+
+    /// Follows the flow that the track wants and opens it. A problem goes to `errors`.
+    fn reopen(&mut self, track_index: usize, track: &mut Track, errors: &mut Vec<String>) {
+        let want = track.flow.clone();
+        let input = &mut self.input;
+        if input.source != want {
+            *input = In { source: want.clone(), ..In::default() };
+        }
+        if want.is_empty() || input.reader.is_some() {
+            return;
+        }
+        match Reader::open(&want) {
+            Some(reader) => {
+                input.cursor = reader.head().unwrap_or(0);
+                if reader.rate() != RATE {
+                    errors.push(format!("TRK {}: {} Hz (SPROCKETS runs at {RATE})", track_index + 1, reader.rate()));
                 }
-                current = Some(open_file(&mut sprockets, &commands, next_id, sample_time, armed.clone()));
-                next_id += 1;
+                track.label = reader.label();
+                input.reader = Some(reader);
             }
-            if tail.as_ref().is_some_and(|recording| recording.end.is_some_and(|end| sample_time >= end)) {
-                let mut recording = tail.take().unwrap();
-                close_file(&mut sprockets, &commands, &mut recording);
-            }
-            for recording in [current.as_mut(), tail.as_mut()].into_iter().flatten() {
-                for &track_index in &recording.tracks {
-                    let value = (track_outputs[track_index][sample_index].clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
-                    recording.buffer.extend_from_slice(&value.to_le_bytes()[..3]);
-                }
+            None => errors.push(format!("TRK {}: {want} not found", track_index + 1)),
+        }
+    }
+
+    /// Makes `sample_count` samples of the track: the input, GAIN, the equaliser trims, then SCRATCH. Sets the meters.
+    fn run(&mut self, track: &mut Track, sample_count: usize) -> Vec<f64> {
+        let (channel, gain, scratch) = (track.channel, 10f64.powf(track.gain_decibels / 20.0), track.scratch);
+        self.equalisers[0].tune(Shape::Low, 100.0, 0.7, track.low_decibels);
+        self.equalisers[1].tune(Shape::High, 5000.0, 0.7, track.high_decibels);
+        let gap = track.gap_decibels;
+        self.equalisers[2].tune(Shape::Peak, 20000.0 - 10000.0 * gap / GAP_DECIBELS, 2.0, gap);
+        let mut peaks = std::mem::take(&mut track.inputs);
+        let mut track_output = self.input.take(sample_count, channel, &mut peaks);
+        track.inputs = peaks;
+        let (mut peak, mut square_sum) = (0.0f64, 0.0f64);
+        for sample in track_output.iter_mut() {
+            let [low_shelf, high_shelf, gap_peak] = &mut self.equalisers;
+            let equalised = gap_peak.run(high_shelf.run(low_shelf.run(*sample * gain)));
+            let scratched = self.scratch_filter.run(equalised);
+            *sample = if scratch { scratched } else { equalised };
+            peak = peak.max(sample.abs());
+            square_sum += *sample * *sample;
+        }
+        track.peak = peak;
+        track.rms = (square_sum / sample_count as f64).sqrt();
+        track_output
+    }
+}
+
+/// The FILM: what is on the loop, where the RECORD head is, and the flow of the PLAY head.
+struct FilmHeads {
+    out: Arc<MxlFlow>,
+    channels: usize,
+    loop_length: usize,
+    film: Vec<Vec<f32>>,
+    write: usize,
+}
+
+impl FilmHeads {
+    /// Makes an empty film with FILM_CHANNELS tracks.
+    fn new() -> FilmHeads {
+        let channels = FILM_CHANNELS;
+        let out = play_flow(channels);
+        let loop_length = FILM_RING_SECONDS * RATE as usize;
+        FilmHeads { out, channels, loop_length, film: vec![vec![0.0; loop_length]; channels], write: 0 }
+    }
+
+    /// The RECORD head puts each channel on the film. The PLAY head reads it back after the offset, into its flow.
+    fn run(&mut self, sprockets: &mut Sprockets, track_outputs: &[Vec<f64>], sample_count: usize) {
+        let (samples_per_perforation, offset) = (sprockets.film.samples_per_perforation(&sprockets.frame_rate), sprockets.film.offset_perforations as f64);
+        let delay = ((offset * samples_per_perforation).round() as usize).min(self.loop_length - MOST_CATCH_UP.min(self.loop_length / 2));
+        self.follow_width(track_outputs.len().max(1));
+        sprockets.film.tracks = self.channels;
+        sprockets.film.input_peaks = track_outputs.iter().map(|value| value.iter().fold(0.0f64, |most, sample| most.max(sample.abs()))).collect();
+        let (play, output_peaks) = self.advance(track_outputs, delay, sample_count);
+        sprockets.film.output_peaks = output_peaks;
+        sprockets.film.perforations_run += sample_count as f64 / samples_per_perforation;
+        wbs_mxl::write_planar(&self.out, &play);
+    }
+
+    /// N tracks: the heads are as wide as the amplifiers. A new width makes a new film (and a new PLAY flow).
+    fn follow_width(&mut self, want: usize) {
+        if want != self.channels {
+            self.channels = want;
+            self.film = vec![vec![0.0; self.loop_length]; self.channels];
+            self.out = play_flow(self.channels);
+            wbs_log::info("sprockets", &format!("FILM: {}-track heads", self.channels));
+        }
+    }
+
+    /// Moves the film `sample_count` samples. Gives what the PLAY head read and the peak of each channel.
+    fn advance(&mut self, track_outputs: &[Vec<f64>], delay: usize, sample_count: usize) -> (Vec<Vec<f64>>, Vec<f64>) {
+        let mut play = vec![vec![0.0f64; sample_count]; self.channels];
+        let mut output_peaks = vec![0.0f64; self.channels];
+        for sample_index in 0..sample_count {
+            let write_position = (self.write + sample_index) % self.loop_length;
+            let read_position = (write_position + self.loop_length - delay) % self.loop_length;
+            for channel_index in 0..self.channels {
+                self.film[channel_index][write_position] = track_outputs.get(channel_index).map_or(0.0, |value| value[sample_index]) as f32;
+                let value = self.film[channel_index][read_position] as f64;
+                play[channel_index][sample_index] = value;
+                output_peaks[channel_index] = output_peaks[channel_index].max(value.abs());
             }
         }
-        for recording in [current.as_mut(), tail.as_mut()].into_iter().flatten() {
+        self.write = (self.write + sample_count) % self.loop_length;
+        (play, output_peaks)
+    }
+}
+
+/// The files of the capture: the one that is written, the tail of the overlap, and the id of the next one.
+struct Takes {
+    commands: Sender<Command>,
+    current: Option<Recording>,
+    tail: Option<Recording>,
+    next_id: u64,
+}
+
+impl Takes {
+    /// Opens, cuts and closes the files at sample `sample_time`: IN and OUT, the 10-minute cuts, a change of the armed
+    /// tracks, the end of the tail.
+    fn cut(&mut self, sprockets: &mut Sprockets, sample_time: u64, samples_of_day: u64, armed: &[usize]) {
+        let roll = sprockets.mode == Mode::Roll && !armed.is_empty();
+        if !roll {
+            if let Some(mut recording) = self.current.take() { close_file(sprockets, &self.commands, &mut recording); }
+        } else if self.current.as_ref().is_none_or(|recording| samples_of_day.is_multiple_of(CHUNK) || recording.tracks != armed) {
+            // Cut: the old file continues for one second. The new file starts here.
+            if let Some(mut recording) = self.tail.take() { close_file(sprockets, &self.commands, &mut recording); }
+            if let Some(mut recording) = self.current.take() {
+                recording.end = Some(sample_time + OVERLAP);
+                self.tail = Some(recording);
+            }
+            self.current = Some(open_file(sprockets, &self.commands, self.next_id, sample_time, armed.to_vec()));
+            self.next_id += 1;
+        }
+        if self.tail.as_ref().is_some_and(|recording| recording.end.is_some_and(|end| sample_time >= end)) {
+            let mut recording = self.tail.take().unwrap();
+            close_file(sprockets, &self.commands, &mut recording);
+        }
+    }
+
+    /// Adds sample `sample_index` of each recorded track to the buffer of each open file, in 24 bits.
+    fn add_sample(&mut self, track_outputs: &[Vec<f64>], sample_index: usize) {
+        for recording in [self.current.as_mut(), self.tail.as_mut()].into_iter().flatten() {
+            for &track_index in &recording.tracks {
+                let value = (track_outputs[track_index][sample_index].clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
+                recording.buffer.extend_from_slice(&value.to_le_bytes()[..3]);
+            }
+        }
+    }
+
+    /// Sends what each open file got in this pass to the writer thread and counts it.
+    fn send(&mut self, sprockets: &mut Sprockets) {
+        for recording in [self.current.as_mut(), self.tail.as_mut()].into_iter().flatten() {
             let frames = (recording.buffer.len() / (3 * recording.tracks.len().max(1))) as u64;
             if let Some(file) = sprockets.files.iter_mut().find(|file| file.path == recording.path) {
                 file.samples += frames;
             }
             if !recording.buffer.is_empty() {
-                let _ = commands.send(Command::Data { id: recording.id, bytes: std::mem::take(&mut recording.buffer) });
+                let _ = self.commands.send(Command::Data { id: recording.id, bytes: std::mem::take(&mut recording.buffer) });
             }
         }
-        time += sample_count as u64;
-        sprockets.now = time;
-        sprockets.samples_of_day = ((time as i64 + offset * RATE_SAMPLES as i64).rem_euclid(DAY as i64)) as u64;
+    }
+}
+
+/// What the audio thread keeps from one pass to the next.
+///
+/// Why: `pass` (wbs_rackio `BlockWorker`) does one pass and comes back, so a test can drive the engine one pass at a time.
+struct Recorder {
+    /// The flow of the record head.
+    out: Arc<MxlFlow>,
+    film: FilmHeads,
+    tracks: Vec<TrackChain>,
+    /// The steady (monotonic) clock counts from here.
+    epoch: Instant,
+    /// The timecode of the next sample.
+    time: u64,
+    pace: Pace,
+    /// Opens the receivers again each second.
+    tries: Every,
+    /// Asks for the NTP (Network Time Protocol) lock each 10 seconds.
+    asks: Every,
+    /// The zone offset of the timecode, in seconds.
+    offset: i64,
+    takes: Takes,
+}
+
+impl Recorder {
+    /// Makes the two output flows and the tracks, none of them open yet.
+    fn new(commands: Sender<Command>) -> Recorder {
+        let out = record_flow(TRACKS);
+        wbs_log::info("sprockets", &format!("SPROCKETS: M411 tracks; files cut every {} min, {} s overlap", CHUNK / RATE_SAMPLES / 60, OVERLAP / RATE_SAMPLES));
+        let film = FilmHeads::new();
+        let tracks = (0..TRACKS).map(|_| TrackChain::new()).collect();
+        let epoch = Instant::now();
+        let time = wall();
+        let pace = Pace::new(steady(epoch), time);
+        let offset = timecode_zone_offset((time / RATE_SAMPLES) as i64);
+        let takes = Takes { commands, current: None, tail: None, next_id: 1 };
+        Recorder { out, film, tracks, epoch, time, pace, tries: Every::new(Duration::from_secs(1)), asks: Every::new(Duration::from_secs(10)), offset, takes }
+    }
+
+    /// The receivers and the zone offset, each second or after a change.
+    fn reopen(&mut self) {
+        let mut sprockets = lock(state());
+        if sprockets.dirty {
+            self.tries.now();
+        }
+        if !self.tries.due(Instant::now()) {
+            return;
+        }
+        sprockets.dirty = false;
+        self.offset = timecode_zone_offset((self.time / RATE_SAMPLES) as i64);
+        let mut errors = Vec::new();
+        self.follow_track_count(&sprockets);
+        for (track_index, chain) in self.tracks.iter_mut().enumerate() {
+            chain.reopen(track_index, &mut sprockets.tracks[track_index], &mut errors);
+        }
+        // The input of the machine: its name.
+        if !sprockets.film.input.is_empty() && sprockets.film.input_label.is_empty() {
+            if let Some(reader) = Reader::open(&sprockets.film.input) { sprockets.film.input_label = reader.label(); }
+        }
+        // Keep the errors of the writer. Replace the errors of the receivers.
+        sprockets.errors.retain(|error| !error.starts_with("TRK ") && !error.starts_with("FILM: "));
+        sprockets.errors.extend(errors);
+    }
+
+    /// As many amplifiers as tracks: a new number makes a new record head flow.
+    fn follow_track_count(&mut self, sprockets: &Sprockets) {
+        let track_count = sprockets.tracks.len();
+        if self.tracks.len() != track_count {
+            self.tracks.resize_with(track_count, TrackChain::new);
+            self.out = record_flow(track_count);
+            wbs_log::info("sprockets", &format!("SPROCKETS: {track_count} tracks, {} film", sprockets.film.format()));
+        }
+    }
+
+    /// The NTP lock, each 10 seconds.
+    fn ask_time_lock(&mut self) {
+        if !self.asks.due(Instant::now()) {
+            return;
+        }
+        let time_status = wbs_plugin::services::ntp().status();
+        let synced = time_status.get("synchronized").and_then(Value::as_bool).unwrap_or(false);
+        let offset = time_status.pointer("/status/offset").or_else(|| time_status.get("offset")).and_then(Value::as_str).unwrap_or_default().to_string();
+        let mut sprockets = lock(state());
+        sprockets.synced = synced;
+        sprockets.time_protocol_offset = offset;
+    }
+
+    /// Processes `sample_count` samples that start at timecode `start_time`: the tracks, the film, then the capture.
+    fn run_samples(&mut self, start_time: u64, sample_count: usize, follow: Follow) {
+        self.time = start_time;
+        log_follow(follow);
+        let mut sprockets = lock(state());
+        let track_outputs = self.run_tracks(&mut sprockets, sample_count);
+        self.film.run(&mut sprockets, &track_outputs, sample_count);
+        self.capture(&mut sprockets, &track_outputs, sample_count);
+        self.time += sample_count as u64;
+        sprockets.now = self.time;
+        sprockets.samples_of_day = samples_of_day(self.time, self.offset);
+    }
+
+    /// The tracks: GAIN, the equaliser trims, SCRATCH, then the output flow.
+    fn run_tracks(&mut self, sprockets: &mut Sprockets, sample_count: usize) -> Vec<Vec<f64>> {
+        let track_count = sprockets.tracks.len().min(self.tracks.len());
+        let track_outputs: Vec<Vec<f64>> = self.tracks.iter_mut().zip(sprockets.tracks.iter_mut()).take(track_count).map(|(chain, track)| chain.run(track, sample_count)).collect();
+        wbs_mxl::write_planar(&self.out, &track_outputs);
+        track_outputs
+    }
+
+    /// The capture, sample by sample: IN and OUT, the 10-minute cuts, a change of the armed tracks, the tail of the overlap.
+    fn capture(&mut self, sprockets: &mut Sprockets, track_outputs: &[Vec<f64>], sample_count: usize) {
+        let armed = sprockets.armed();
+        for (sample_index, sample_time) in (self.time..self.time + sample_count as u64).enumerate() {
+            let day_sample = samples_of_day(sample_time, self.offset);
+            sprockets.gate(sample_time, day_sample);
+            self.takes.cut(sprockets, sample_time, day_sample, &armed);
+            self.takes.add_sample(track_outputs, sample_index);
+        }
+        self.takes.send(sprockets);
+    }
+}
+
+impl BlockWorker for Recorder {
+    /// Follows the settings, opens what is missing and asks for the time lock.
+    fn rewire(&mut self) {
+        self.reopen();
+        self.ask_time_lock();
+    }
+
+    /// Processes the samples that the clock owes (at most one second), at the timecode they start at (#39: a stall is
+    /// not a clock step). Gives the time to wait before the next pass.
+    fn mix_block(&mut self) -> Duration {
+        if let Some((start_time, sample_count, follow)) = self.pace.pass(steady(self.epoch), wall()) {
+            self.run_samples(start_time, sample_count as usize, follow);
+        }
+        PASS_PERIOD
+    }
+}
+
+/// Gives the steady (monotonic) time since `epoch`, in samples.
+fn steady(epoch: Instant) -> u64 {
+    (epoch.elapsed().as_nanos() * RATE_SAMPLES as u128 / 1_000_000_000) as u64
+}
+
+/// Gives the samples since midnight of sample `time`, `offset` seconds east.
+fn samples_of_day(time: u64, offset: i64) -> u64 {
+    ((time as i64 + offset * RATE_SAMPLES as i64).rem_euclid(DAY as i64)) as u64
+}
+
+/// Tells the log when the timecode did not just run on.
+fn log_follow(follow: Follow) {
+    let milliseconds = |samples: f64| samples * 1000.0 / RATE_SAMPLES as f64;
+    match follow {
+        Follow::On => {}
+        Follow::Late(samples) => wbs_log::info("sprockets", &format!("late by {:.0} ms: timecode follows", milliseconds(samples as f64))),
+        Follow::Slewed(samples) => wbs_log::info("sprockets", &format!("clock drifted {:+.1} ms: timecode follows", milliseconds(samples as f64))),
+        Follow::Stepped(samples) => wbs_log::warn("sprockets", &format!("clock stepped {:+.1} ms: timecode follows", milliseconds(samples as f64))),
+    }
+}
+
+/// The audio loop: each 5 milliseconds it processes the samples that the clock has made.
+///
+/// Why: one thread keeps the tracks, the film and the cuts in step with the MXL (Media eXchange Layer) clock. It has its
+/// own loop and not wbs_rackio `block_loop::run`: that gives the thread real-time priority, which this thread, with
+/// files to open in the pass, has never had.
+pub(super) fn worker(commands: Sender<Command>) {
+    let mut recorder = Recorder::new(commands);
+    loop {
+        std::thread::sleep(PASS_PERIOD);
+        recorder.pass();
+    }
+}
+
+/// Drives the steps of one pass with no thread, on a machine of its own, and reads the samples that come out.
+#[cfg(test)]
+mod pass_tests {
+    use super::*;
+
+    /// One block of an armed track comes out on the record head flow, one perforation later on the play head flow, and
+    /// in the file of the capture as 24-bit samples.
+    #[test]
+    fn one_block_goes_to_the_record_head_the_film_and_the_file() {
+        let home = engine();
+        let source = Arc::new(MxlFlow::new(&home.shm_base_dir(), &home.domain_id(), "sprockets-pass-input", "sprockets-pass-input", RATE, 1, 480_000, 256, "rack"));
+        source.set_clock_locked(false);
+        source.birth();
+        wbs_mxl::register_flow(source.clone());
+        let folder = std::env::temp_dir().join(format!("wbs-sprockets-pass-{}", std::process::id()));
+        let mut sprockets = Sprockets::fresh();
+        sprockets.folder = folder.to_string_lossy().into_owned();
+        sprockets.tracks.iter_mut().for_each(|track| track.arm = false);
+        sprockets.tracks[0].arm = true;
+        sprockets.tracks[0].flow = source.flow_id.clone();
+        sprockets.film.offset_perforations = 1;
+        sprockets.mode = Mode::Roll;
+        let (commands, received) = std::sync::mpsc::channel();
+        let mut recorder = Recorder::new(commands);
+        // The outputs get their rings before the block, as a reader's want would give them one.
+        for flow in [&recorder.out, &recorder.film.out] {
+            flow.set_clock_locked(false);
+            flow.birth();
+        }
+        let mut errors = Vec::new();
+        recorder.tracks[0].reopen(0, &mut sprockets.tracks[0], &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let block: Vec<f64> = (0..480).map(|sample_index| f64::from((sample_index + 1) as f32 / 1000.0)).collect();
+        wbs_mxl::write_planar(&source, std::slice::from_ref(&block));
+        recorder.time = DAY + RATE_SAMPLES;
+        let track_outputs = recorder.run_tracks(&mut sprockets, 480);
+        recorder.film.run(&mut sprockets, &track_outputs, 480);
+        recorder.capture(&mut sprockets, &track_outputs, 480);
+        let near = |got: &[f32], expected: &[f64]| got.len() == expected.len() && got.iter().zip(expected).all(|(sample, wanted)| (f64::from(*sample) - wanted).abs() < 1e-6);
+        assert!(near(&recorder.out.read_planar(0, 480)[0], &block), "the record head");
+        let delay = sprockets.film.samples_per_perforation(&sprockets.frame_rate).round() as usize;
+        let mut late = vec![0.0; delay];
+        late.extend_from_slice(&block[..480 - delay]);
+        assert!(near(&recorder.film.out.read_planar(0, 480)[0], &late), "the play head, {delay} samples later");
+        let mut bytes = Vec::new();
+        for command in received.try_iter() {
+            if let Command::Data { bytes: data, .. } = command {
+                bytes.extend(data);
+            }
+        }
+        let expected: Vec<u8> = track_outputs[0].iter().flat_map(|sample| ((sample * 8_388_607.0).round() as i32).to_le_bytes().into_iter().take(3)).collect();
+        assert_eq!(bytes, expected, "the file of the capture");
+        let _ = std::fs::remove_dir_all(folder);
     }
 }
