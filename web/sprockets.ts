@@ -1,6 +1,6 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * The client of the SPROCKETS engine in the Ward-Beck Audio Tap (Sprockets.WBSps.ca/rust, /api/sprockets): the M411
+ * The client of the SPROCKETS engine in the Ward-Beck Audio Tap (SUB MODULE - Sprockets.WBSps.ca/rust, /api/sprockets): the M411
  * tracks, the time of day as timecode, and the capture to Broadcast WAVE files cut each ten minutes with one second of
  * overlap.
  *

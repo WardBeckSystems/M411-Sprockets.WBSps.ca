@@ -18,7 +18,7 @@
  *   bars, close where the recorded flux is strong, far apart where it is weak.
  * - Screens: OFFSET in frames + perforations, the milliseconds, FOOTAGE (feet + frames), the stock.
  *
- * The Tap runs the film (Sprockets.WBSps.ca/rust, /api/sprockets {film}). The top screw picks the flow of the RECORD
+ * The Tap runs the film (SUB MODULE - Sprockets.WBSps.ca/rust, /api/sprockets {film}). The top screw picks the flow of the RECORD
  * head. The bottom screw shows the flow of the PLAY head (wbs-sprockets-play).
  */
 

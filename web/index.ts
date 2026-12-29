@@ -15,7 +15,7 @@
  * - M411 ×N on the `MAG WRITER` tab: a track. Its input selection is above it (a flow, one channel or the mono sum). On
  *   its face: ARM, GAIN, SCRATCH, `REC` (lit while the file is written) and a square VU (Volume Unit). M411.ts.
  *
- * The Tap does the work (Sprockets.WBSps.ca/rust, /api/sprockets). Without the Tap, the modules show in colour, with
+ * The Tap does the work (SUB MODULE - Sprockets.WBSps.ca/rust, /api/sprockets). Without the Tap, the modules show in colour, with
  * nothing lit, and the inputs say 'no TAP'.
  *
  * Each module has its own file. kit.ts has the helpers that they share. film-trace.ts paints the trace on the film.
