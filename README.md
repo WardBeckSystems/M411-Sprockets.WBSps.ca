@@ -283,6 +283,9 @@ curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "flac"
   The answer is `{files: [ … ]}`, with the keys below for each file.
 - The answer is `{uuid, path, audio_sha256, read_only, not_read_only, clipped_samples, derived_from}`. It comes when the
   file is written (seconds for a long one).
+- Each new file goes into the asset catalogue of the Tap with the relation to its source, so everything that was made from
+  a recording is found from it. `in_catalogue` says so for each file, else `not_in_catalogue` has the reason; the file is
+  made all the same.
 - The new file names its source by the UUID: `HISTORY` / `PARENT_UID` in the iXML chunk, with the recipe in `WARD_BECK` /
   `RECIPE`, and `derived_from: {uuid, audio_sha256, file, recipe}` in its sidecar. `GET /api/sprockets/asset` gives
   `derived_from` and `read_only` for each file.
@@ -570,6 +573,7 @@ list `follow_mix`. The profile names the bucket CAPTURE (`7D 00 00 0E 01`); the 
 | `rust/src/long_wave.rs` | The 64-bit sizes of a file above 4 GB (RF64) |
 | `rust/src/identity.rs` | The UUID and the checksum of a recording, and the reader of the headers |
 | `rust/src/derive.rs` | A new file made from a recording: export, repair, FLAC |
+| `rust/src/catalogue.rs` | Each new file goes into the asset catalogue, with its source |
 | `rust/src/flac_copy.rs` | The FLAC copy |
 | `rust/src/engine.rs` | The audio thread: tracks, film, capture and cuts |
 | `rust/src/folders.rs` | Where the bin goes: default, recent and drive folders |

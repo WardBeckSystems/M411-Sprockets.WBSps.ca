@@ -50,6 +50,7 @@
 
 mod av_record;
 mod broadcast_wave;
+mod catalogue;
 mod capture_context;
 mod declaration;
 mod derive;
@@ -382,9 +383,11 @@ pub fn asset(query: &str) -> Result<Value, String> {
 }
 
 /// Makes a new file from a recording (POST /api/sprockets/asset): an export with a recipe, or a repaired copy. The
-/// recording itself is only read.
+/// recording itself is only read. The catalogue then gets the new files, each with its source.
 pub fn derive(request: &Map<String, Value>) -> Result<Value, String> {
-    derive::make(request, &searched_folders())
+    let mut made = derive::make(request, &searched_folders())?;
+    catalogue::register(&mut made);
+    Ok(made)
 }
 
 /// Gives what is declared for the recordings (GET /api/sprockets/declaration), names of people too.
