@@ -425,7 +425,9 @@ fn searched_folders() -> Vec<PathBuf> {
 ///
 /// Why: the Tap host lists the devices of each plugin. It is fast: it reads the state under its lock (no disk or drive scan).
 pub fn devices() -> Vec<wbs_plugin::Device> {
-    devices_of(&lock(state()))
+    // The audio thread waits for this lock: it is held for the copy only.
+    let copy = lock(state()).clone();
+    devices_of(&copy)
 }
 
 /// Gives the devices of the state `g`. Why: the test uses it without the lock.
