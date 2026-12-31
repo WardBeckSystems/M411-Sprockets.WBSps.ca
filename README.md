@@ -513,6 +513,7 @@ The Tap answers on `http://localhost:8467`. The answers below are from a Tap wit
 {
   "tracks": [{ "n": 1, "flow": "", "label": "", "ch": 0, "gain_db": 0, "…": "8 more keys" }, "… 7 more"],
   "capture": false,
+  "follow_mix": true,
   "state": "off",
   "in": "",
   "out": "",
@@ -524,8 +525,8 @@ The Tap answers on `http://localhost:8467`. The answers below are from a Tap wit
   "chunk_s": 600,
   "overlap_s": 1,
   "lock": false,
-  "ntp_offset": "",
-  "…": "8 more keys"
+  "av": { "running": false, "phase": "idle", "alarm": false, "alarms": [] },
+  "…": "9 more keys"
 }
 ```
 
@@ -534,6 +535,7 @@ The Tap answers on `http://localhost:8467`. The answers below are from a Tap wit
 ```jsonc
 {"fps":"24"}
 {"capture":false}
+{"av":false}
 ```
 <!-- /made:api -->
 
@@ -584,9 +586,18 @@ All of them, with their values now: `GET /api/params`.
 
 Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.ca/tree/main/rust/src)
 
+<details>
+<summary>30 public items</summary>
+
 | Public item | What it does |
 |---|---|
-| `fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str) -> (Vec<u8>, u64)` | Gives the header of a file: RIFF/WAVE, bext (602 bytes + coding history), the format chunk (PCM (Pulse-Code Modulation), or EXTENSIBLE above two channels) … |
+| `struct WaveHeader` | The header of a file, and the places in it that are filled later. |
+| `fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid) -> WaveHeader` | Gives the header of a file that a capture makes. |
+| `struct WaveIdentity` | What a Broadcast WAVE file says of itself, and where its audio is. |
+| `fn read_capture_context(path: &Path) -> Result<Value, String>` | Reads the capture context of the Broadcast WAVE file at `path`: `{start, changes}` (capture_context.rs). |
+| `fn read_identity(path: &Path) -> Result<WaveIdentity, String>` | Reads the identity of the Broadcast WAVE file or the FLAC copy at `path`. |
+| `fn audio_checksum(path: &Path, identity: &WaveIdentity) -> Result<String, String>` | Reads all the audio of the file at `path` and gives its checksum. |
+| `fn find(identifier: Uuid, folders: &[PathBuf]) -> Vec<PathBuf>` | Finds the recording `identifier` under `folders`, by what the files say and not by their names. |
 | `fn plug()` | Plugs the M411 tracks into the host: the route, the signal path and the parameters. |
 | `fn timecode_label(samples_of_day: u64, frame_rate: &str) -> String` | Gives the timecode label of samples since midnight (29.97: drop frame, `;` before the frames; 100: `.`). |
 | `fn timecode_parse(text: &str, frame_rate: &str) -> Result<u64, String>` | Reads "HH:MM:SS:FF" (with `:`, `;`, `.` or `,` between) and gives the samples since midnight at the start of that frame. |
@@ -603,14 +614,20 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 | `const FILM_FLOW: &str = "wbs-sprockets-play"` | The MXL flow of the PLAY head. |
 | `const FILM_CHANNELS: usize = 8` | The number of tracks on the heads with nothing on them. |
 | `fn status() -> Value` | Gives the status of the machine (GET /api/sprockets). |
+| `fn asset(query: &str) -> Result<Value, String>` | Finds the recording that `query` names (GET /api/sprockets/asset?uuid=…&check=1) in every folder that the bin can be. |
+| `fn derive(request: &Map<String, Value>) -> Result<Value, String>` | Makes a new file from a recording (POST /api/sprockets/asset): an export with a recipe, or a repaired copy. |
+| `fn declarations() -> Value` | Gives what is declared for the recordings (GET /api/sprockets/declaration), names of people too. |
+| `fn declare(changes: &Map<String, Value>) -> Result<Value, String>` | Declares the room, the operator, or the microphone, preamplifier gain and performer of a source (POST /api/sprockets/declaration). |
 | `fn devices() -> Vec<wbs_plugin::Device>` | Gives the devices of SPROCKETS (GET /api/plugins): one M411 for each track, the recorder (the transport and the flow of the record head) and the film (the flow … |
 | `fn post(changes: &Map<String, Value>) -> Result<Value, String>` | Applies one POST /api/sprockets. |
-| `fn start()` | Starts the machine: it restores the settings, then starts the writer thread and the audio thread. |
+| `fn start()` | Starts the machine: it restores the settings, then starts the writer thread, the audio thread and the thread that gathers the capture context. |
+
+</details>
 
 ### Face
 
 <details>
-<summary>33 exports</summary>
+<summary>34 exports</summary>
 
 | Export | File | What it is |
 |---|---|---|
@@ -636,13 +653,14 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 | `askFolder(now, go, ask)` | [web/TRANSPORT.ts](web/TRANSPORT.ts) | Shows RECORD TO and calls `go` with the folder. |
 | `class FilmTrace` | [web/film-trace.ts](web/film-trace.ts) | The trace of the FILM. |
 | `class SprocketsView` | [web/index.ts](web/index.ts) | The SPROCKETS bucket: FILM, TRANSPORT and HEADS on the SPROCKETS tab, the M411s on `MAG WRITER`. |
-| `const escapeHtml` | [web/kit.ts](web/kit.ts) | Escapes text for HTML (HyperText Markup Language). |
 | `flowList(flows, on, attribute)` | [web/kit.ts](web/kit.ts) | Gives the flow menu: ROUTER (the router's outputs), then FLOWS (all other flows). |
 | `const signedDecibels` | [web/kit.ts](web/kit.ts) | Gives a decibel value with its sign (− for negative), with one decimal below 10. |
 | `const base` | [web/kit.ts](web/kit.ts) | Gives the last part of a path. |
 | `const mmss` | [web/kit.ts](web/kit.ts) | Gives seconds as minutes and seconds, `MM:SS`. |
 | `const dotMatrix` | [web/kit.ts](web/kit.ts) | Gives a red dot-matrix screen of `cols` characters. |
 | `const keyRow` | [web/kit.ts](web/kit.ts) | Gives a key, its legend and its lamp, across the panel (like the rows of the COMS). |
+| `pickedSources(picks, strips, declared)` | [web/picked-microphones.ts](web/picked-microphones.ts) | Gives the sources to declare: each picked strip with a flow, and `null` for a flow whose pick is gone. |
+| `declarePickedMicrophones(tap)` | [web/picked-microphones.ts](web/picked-microphones.ts) | Sends the picks to the Tap at `tap`. |
 | `const RATE` | [web/sprockets.ts](web/sprockets.ts) | The sample rate of the machine, in hertz (the Tap's RATE). |
 | `const TRACKS` | [web/sprockets.ts](web/sprockets.ts) | The number of tracks at the start. |
 | `timecodeLabel(samplesOfDay, frameRate)` | [web/sprockets.ts](web/sprockets.ts) | Gives the timecode of samples since midnight, as the Tap labels it (29.97: drop frame, `;` before the frames; 100: `.`). |
@@ -658,25 +676,26 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 ## Build with it
 
 <!-- made:build -->
-The crate `wbs-sprockets` is a member of the workspace of the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap), where this repo is `modules/Sprockets.WBSps.ca`. It builds there, not alone. Another crate of the workspace uses it with:
+The crate `wbs-sprockets` is a member of the workspace of the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap), where this repo is `modules/SUB MODULE - Sprockets.WBSps.ca`. It builds there, and alone in a clone of this repository. Another crate of the workspace uses it with:
 
 ```toml
 [dependencies]
-wbs-sprockets = { path = "../../Sprockets.WBSps.ca/rust" }
+wbs-sprockets = { path = "../../SUB MODULE - Sprockets.WBSps.ca/rust" }
 ```
 
 The example [rust/examples/use_it.rs](rust/examples/use_it.rs):
 
 ```rust
 //! The header of a two-track Broadcast WAVE that starts at 10:00:00.00. No Tap is needed.
-use wbs_sprockets::{broadcast_wave_header, timecode_label, timecode_parse, RATE, RECORD_FRAME_RATE};
+use wbs_sprockets::{broadcast_wave_header, timecode_label, timecode_parse, RATE, RECORD_FRAME_RATE, WaveHeader};
+use uuid::Uuid;
 
 fn main() {
     let start = timecode_parse("10:00:00:00", RECORD_FRAME_RATE).unwrap(); // samples since midnight
     assert_eq!(start, 10 * 3600 * u64::from(RATE));
     let timecode = timecode_label(start, RECORD_FRAME_RATE);
     let tracks = ["LEFT".to_string(), "RIGHT".to_string()];
-    let (header, data_size_at) = broadcast_wave_header(&tracks, start, "2026-01-31", &timecode, RECORD_FRAME_RATE);
+    let WaveHeader { bytes: header, size_at: data_size_at, .. } = broadcast_wave_header(&tracks, start, "2026-01-31", &timecode, RECORD_FRAME_RATE, &Uuid::now_v7());
     assert_eq!(&header[..4], b"RIFF");
     println!("{timecode}: {} bytes of header, the data size goes at byte {data_size_at}", header.len());
 }
@@ -685,6 +704,9 @@ fn main() {
 Build and test:
 
 ```sh
+cargo test --manifest-path rust/Cargo.toml
+cargo run --manifest-path rust/Cargo.toml --example use_it
+
 git clone --recurse-submodules https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap && cd Ward-Beck-Audio-Tap
 cargo test -p wbs-sprockets
 cargo run -p wbs-sprockets --example use_it
@@ -699,10 +721,10 @@ npm install && npx vite
 
 <!-- made:reuse -->
 - **As a Tap plugin**: `wbs-sprockets` plugs into the Audio Tap. Put it in the dependencies of `host/`; the host finds its `plug()`. Leave it out, and the Tap runs without it.
-- **As a face**: the XTM mounts this repo as `Sprockets.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/app.ts`):
+- **As a face**: the XTM mounts this repo as `SUB MODULE - Sprockets.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/app.ts`):
 
   ```ts
-  mountLazy(sprocketsStageElement, () => import('../Sprockets.WBSps.ca/web'), (loaded, element) => new loaded.SprocketsView(element).build());
+  mountLazy(sprocketsStageElement, () => import('../SUB MODULE - Sprockets.WBSps.ca/web'), (loaded, element) => new loaded.SprocketsView(element).build());
   ```
 - **Licence**: Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Keep the notices. Ward-Beck Systems is a trademark; the licence does not cover the name.
 <!-- /made:reuse -->
