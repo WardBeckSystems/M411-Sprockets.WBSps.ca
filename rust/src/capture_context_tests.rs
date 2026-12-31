@@ -182,6 +182,18 @@ fn more_changes_than_the_room_are_counted() {
     assert!(followed.text().len() <= CHANGES_ROOM);
 }
 
+/// A knob that turns for the whole of a long take does not make the sidecar larger without end.
+#[test]
+fn the_changes_of_a_long_take_have_a_limit() {
+    let mut followed = Followed::new(&json!({"tracks": []})).unwrap();
+    let mut told = 0;
+    for step in 0..MOST_CHANGES as u64 + 50 {
+        told += usize::from(followed.look(step, &|_: &[usize]| Some(json!({"tracks": [], "room": step}))));
+    }
+    assert_eq!((followed.changes.len(), told), (MOST_CHANGES + 1, MOST_CHANGES + 1));
+    assert_eq!(followed.changes[MOST_CHANGES]["sample"], json!(MOST_CHANGES));
+}
+
 /// The modules before the input are named with their settings, never with the words of the path.
 #[test]
 fn a_path_names_the_modules_and_not_the_words() {

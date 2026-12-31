@@ -33,8 +33,11 @@ use wbs_plugin::path::{control_of, Hop, Input};
 pub(super) const CONTEXT_ELEMENT: &str = "CAPTURE_CONTEXT";
 pub(super) const CHANGES_ELEMENT: &str = "CAPTURE_CHANGES";
 /// The room in the header for the changes, in bytes. Why a fixed one: the audio starts after it. It holds about a
-/// hundred changes; the sidecar has them all.
+/// hundred changes; the sidecar has them, up to MOST_CHANGES.
 pub(super) const CHANGES_ROOM: usize = 16_384;
+/// The most changes that are kept for one file. Why: the sidecar is written again with each new one, so in a long take with
+/// a knob that always turns the writer thread would have less and less time for the audio.
+const MOST_CHANGES: usize = 10_000;
 /// The time between two looks at the paths and between two looks at the values of a take.
 pub(super) const LOOK_PERIOD: Duration = Duration::from_secs(1);
 /// The time between two questions to the NTP client. Why: each one starts programs.
@@ -276,12 +279,19 @@ impl Followed {
     /// Looks for changes with `look`, `sample` samples from the start of the file. Gives true when there are new ones.
     pub fn look(&mut self, sample: u64, look: &dyn Fn(&[usize]) -> Option<Value>) -> bool {
         self.looked = Instant::now();
+        if self.changes.len() > MOST_CHANGES {
+            return false;
+        }
         let Some(context) = look(&self.tracks) else { return false };
         let (now, before) = (values(&context), self.changes.len());
         let gone = self.seen.keys().filter(|name| !now.contains_key(*name)).map(|name| json!({"sample": sample, "what": name, "now": null}));
         let new = now.iter().filter(|(name, value)| self.seen.get(*name) != Some(value)).map(|(name, value)| json!({"sample": sample, "what": name, "now": value}));
         self.changes.extend(gone.chain(new));
         self.seen = now;
+        if self.changes.len() > MOST_CHANGES {
+            self.changes.truncate(MOST_CHANGES);
+            self.changes.push(json!({"sample": sample, "what": "the changes from here on are not kept", "now": null}));
+        }
         self.changes.len() > before
     }
 
