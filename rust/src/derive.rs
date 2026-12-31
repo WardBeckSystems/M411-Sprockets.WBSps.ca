@@ -12,12 +12,14 @@
 //! - It names its source by the UUID, in the iXML chunk (`HISTORY` / `PARENT_UID`) and in its sidecar (`derived_from`),
 //!   with the recipe. Its timecode is that of its first sample.
 //! - An export reads only a finished source whose audio still has its checksum. Else the link would lie.
+//! - A repair is the same take, so it has the capture context of its source. An export has not: it can go to other
+//!   people, and the names in the context were declared for the recording. Its link leads to the source.
 //! - A repair takes all the audio that is in the file, to its end: the sizes in the header of a file that a crash cut
 //!   short are up to one second old. The broken file stays as it is.
 //!
 //! Why a separate file: this work runs on the thread of the request, away from the audio thread and the writer thread.
 
-use super::broadcast_wave::{header_of, Closed, Origin, WaveWriter};
+use super::broadcast_wave::{header_of, Closed, Origin, Told, WaveWriter};
 use super::identity::{checksum_of, find, new_identifier, read_details, WaveDetails};
 use super::timecode::{timecode_label, RECORD_FRAME_RATE};
 use super::{mix_follow, RATE};
@@ -153,8 +155,9 @@ impl Source {
     fn copy(&self, recipe: &Value, start: u64, length: u64, change: impl FnMut(&mut [u8], u64)) -> Result<(Uuid, PathBuf, Closed), String> {
         let samples_of_day = self.details.samples_of_day + start / self.details.frame_size;
         let identifier = new_identifier(super::timecode::wall());
-        let origin = Origin { identifier: self.identifier, file_name: name_of(&self.path), recipe: recipe.to_string() };
-        let header = header_of(&self.details.track_names, samples_of_day, &self.details.date, &timecode_label(samples_of_day, RECORD_FRAME_RATE), RECORD_FRAME_RATE, &identifier, Some(&origin));
+        let context = if recipe["make"] == json!("repair") { self.details.context.clone() } else { String::new() };
+        let origin = Origin { identifier: self.identifier, file_name: name_of(&self.path), recipe: recipe.to_string(), context };
+        let header = header_of(&self.details.track_names, samples_of_day, &self.details.date, &timecode_label(samples_of_day, RECORD_FRAME_RATE), RECORD_FRAME_RATE, &identifier, Told::Derived(&origin));
         let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
         let wanted = self.path.with_file_name(format!("{stem} {}.wav", recipe["make"].as_str().unwrap_or_default()));
         let mut file = WaveWriter::create(&wanted, &header).map_err(|error| format!("could not make {}: {error}", wanted.display()))?;

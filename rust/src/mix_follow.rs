@@ -11,6 +11,7 @@
 //!   source (its SDP (Session Description Protocol), its place in space (pan) and time (delay)) and the ANC (ancillary) data that rides with the mix.
 //!   Its `asset` names the recording by its UUID (Universally Unique Identifier), so that a renamed file is still found (identity.rs).
 
+use super::capture_context::{self, Facts};
 use super::{Sprockets, Track, MOST_TRACKS};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -86,6 +87,7 @@ pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, st
             })
         })
         .collect();
+    let context = capture_context::context(&Facts::of(sprockets, tracks));
     json!({
         "schema": "wbs-sprockets-sidecar/1",
         "file": file_name,
@@ -95,6 +97,9 @@ pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, st
         "masters": manifest_json(&masters),
         "anc": anc_snapshot(),
         "follow_mix": sprockets.follow_mix,
+        // The same as in the file (capture_context.rs). The writer thread adds the changes.
+        "capture_context": context,
+        "capture_context_changes": [],
     })
 }
 
@@ -108,12 +113,17 @@ fn sidecar_path(path: &Path) -> PathBuf {
 /// Puts the checksum of the closed file at `path` in its sidecar. Why: the writer thread calls it at the close. A sidecar
 /// that is gone, or that is of another recording, stays as it is: the file itself has the checksum too.
 pub(super) fn seal_sidecar(path: &Path, identifier: &Uuid, checksum: &str) {
+    change_sidecar(path, identifier, |content| content["asset"]["audio_sha256"] = json!(checksum));
+}
+
+/// Changes the sidecar of the file at `path`. A sidecar that is gone, or that is of another recording, stays as it is.
+pub(super) fn change_sidecar(path: &Path, identifier: &Uuid, change: impl FnOnce(&mut Value)) {
     let sidecar = sidecar_path(path);
     let Some(mut content) = std::fs::read_to_string(&sidecar).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()) else { return };
     if content["asset"]["uuid"] != json!(identifier.to_string()) {
         return;
     }
-    content["asset"]["audio_sha256"] = json!(checksum);
+    change(&mut content);
     // Beside it, then over it: a crash leaves the old sidecar or the new one, never half of one.
     let new = sidecar.with_extension("json.new");
     let written = std::fs::write(&new, serde_json::to_string_pretty(&content).unwrap_or_default()).and_then(|_| std::fs::rename(&new, &sidecar));

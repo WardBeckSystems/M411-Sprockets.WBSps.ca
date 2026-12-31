@@ -11,6 +11,7 @@
 
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { tapBase } from '../../src/core/tap-base';
+import { declarePickedMicrophones } from './picked-microphones';
 
 /** The Tap's address. */
 const DAEMON = tapBase();
@@ -144,6 +145,7 @@ class SprocketsClient {
     this.busy = true;
     try {
       this.take(await (await fetch(`${DAEMON}/api/sprockets`, { cache: 'no-store' })).json());
+      if (!this.online) void declarePickedMicrophones(DAEMON);
       this.online = true;
     } catch {
       if (this.online) { this.online = false; this.shape = ''; this.emit(); }
@@ -167,6 +169,9 @@ class SprocketsClient {
     if (!this.online) return 'no TAP';
     const track = body.track as Partial<Track> & { 'n': number } | undefined;
     if (track) Object.assign(this.state.tracks[track.n - 1] ?? {}, track);
+    // At the same time as the capture and not before it: a record key does not wait. The file takes a pick that comes
+    // after its start as a change.
+    if (body.capture || body.av) void declarePickedMicrophones(DAEMON);
     for (const key of ['capture', 'fps', 'folder'] as const) if (key in body) (this.state as any)[key] = body[key];
     void fetch(`${DAEMON}/api/sprockets`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(async (response) => {

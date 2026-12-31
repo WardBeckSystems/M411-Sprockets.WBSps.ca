@@ -13,6 +13,7 @@
 //! Nothing here writes to a file. Nothing here runs on the audio thread but `new_identifier`, which only
 //! takes random bits.
 
+use super::capture_context::{CHANGES_ELEMENT, CONTEXT_ELEMENT};
 use super::protection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -73,6 +74,8 @@ pub(super) struct WaveDetails {
     pub date: String,
     pub samples_of_day: u64,
     pub track_names: Vec<String>,
+    /// The elements of the capture context and its changes, as they stand in the iXML chunk. Empty: none.
+    pub context: String,
     /// The bytes in one sample of every track, and those from the start of the audio to the end of the file.
     pub frame_size: u64,
     pub bytes_to_end: u64,
@@ -85,7 +88,31 @@ impl WaveDetails {
 
 /// Gives the names of the tracks in `xml`.
 fn track_names(xml: &str) -> Vec<String> {
-    xml.split("<TRACK>").skip(1).map(|track| element(track, "NAME").unwrap_or_default().replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")).collect()
+    xml.split("<TRACK>").skip(1).map(|track| element(track, "NAME").map(unescape_xml).unwrap_or_default()).collect()
+}
+
+/// Gives the text of an element back from XML (Extensible Markup Language).
+fn unescape_xml(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// Gives the capture context element `name` of `xml`. None: not there, or a crash left half of it.
+fn context_part(xml: &str, name: &str) -> Option<Value> {
+    serde_json::from_str(&unescape_xml(element(xml, name)?)).ok()
+}
+
+/// Gives the capture context elements of `xml` for a repaired copy, without the empty room after the changes.
+fn context_elements(xml: &str) -> String {
+    let elements = [CONTEXT_ELEMENT, CHANGES_ELEMENT].into_iter().filter(|name| context_part(xml, name).is_some());
+    elements.filter_map(|name| Some(format!("<{name}>{}</{name}>", element(xml, name)?))).collect()
+}
+
+/// Reads the capture context of the Broadcast WAVE file at `path`: `{start, changes}` (capture_context.rs). What the file does
+/// not have is left out.
+pub fn read_capture_context(path: &Path) -> Result<Value, String> {
+    let xml = read_details(path)?.context;
+    let parts = [("start", CONTEXT_ELEMENT), ("changes", CHANGES_ELEMENT)];
+    Ok(Value::Object(parts.into_iter().filter_map(|(key, name)| Some((key.to_string(), context_part(&xml, name)?))).collect()))
 }
 
 /// Gives the date and the samples since midnight in the bext chunk (EBU (European Broadcasting Union) Tech 3285).
@@ -174,7 +201,7 @@ pub(super) fn read_details(path: &Path) -> Result<WaveDetails, String> {
         audio_length,
     };
     let (date, samples_of_day) = origination(&bext);
-    Ok(WaveDetails { identity, format, date, samples_of_day, track_names: track_names(&xml), frame_size, bytes_to_end: file_length.saturating_sub(audio_start) })
+    Ok(WaveDetails { identity, format, date, samples_of_day, track_names: track_names(&xml), context: context_elements(&xml), frame_size, bytes_to_end: file_length.saturating_sub(audio_start) })
 }
 
 /// Reads all the audio of the file at `path` and gives its checksum. It takes seconds for a long file.

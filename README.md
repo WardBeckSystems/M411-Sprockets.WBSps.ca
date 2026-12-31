@@ -191,6 +191,55 @@ A recording is named by its UUID (Universally Unique Identifier), not by its pat
 - A copy has the UUID of its original: `files` gives each of them.
 - A file from before this has no UUID. It opens and plays as before, is named by its path, and is not written to.
 
+### The capture context
+
+Each file says how it was made, with nothing to type at the time of the take. Rule: declared, never guessed. Each value
+stands with its `source`, and what is not known is left out.
+
+| Value | Where it is known | In the context |
+|---|---|---|
+| Sample rate, date, timecode | SPROCKETS | The format chunk, `bext` and `SPEED` in the iXML chunk, as before |
+| Clock | The NTP (Network Time Protocol) client of the Tap | `clock`: `timecode_from`, `synchronized`, `daemon`, `server`, `stratum`, `offset`. In iXML also `TIMECODE_SOURCE` / `PROTOCOL` `TOD` (time of day) |
+| Gain of the recorder | The settings of the M411 | `tracks[].recorder`: GAIN, the equaliser trims, SCRATCH |
+| Input | The settings of the M411 | `tracks[].input`: the flow and the channel |
+| The modules before the input, with their settings (a trim, an equaliser) | The signal path of the Tap | `tracks[].path.modules`: the twelve nearest |
+| Microphone and pattern | Picked on a FADERS strip in this browser, or declared | `tracks[].declared[].microphone` |
+| Gain of the microphone preamplifier | Declared. The Tap cannot read it | `tracks[].declared[].preamplifier_gain_db` |
+| Performer | Declared | `tracks[].declared[].performer` |
+| Room, operator | Declared | `room` (in iXML also `LOCATION` / `LOCATION_NAME`), `operator` |
+
+- In the file: JSON (JavaScript Object Notation) in the iXML chunk, `WARD_BECK` / `CAPTURE_CONTEXT`. The coding history of
+  the `bext` chunk has a line for each track with the gains and the microphone, without names of people. The sidecar has
+  the same as `capture_context`.
+- **The file has the values at its start.** Each 10-minute file has its own start. A change during the file goes in
+  `CAPTURE_CHANGES` as `{sample, what, now}`; `now: null` is a value that is not known any more. `sample` is where the
+  writer noticed it, at most about one second late. The changes are written while the take runs, so a take that is cut
+  short has them. The header has room for about a hundred; then `left_out` counts the others, and the sidecar
+  (`capture_context_changes`) has them all. A changed clock offset alone is not a change.
+- A microphone belongs to its source, not to the track. `place` tells how it stands: `this input`, or `routed into this
+  input` for a source before it (in a mix there can be many, and one of them can be silent).
+- The signal path and the clock are read on their own thread, each second and each ten seconds. An answer older than 30
+  seconds is not used.
+- A repaired copy has the context of its take. An export has none, because the names were declared for the recording; its
+  link leads to the source.
+- The files are not signed. C2PA (Coalition for Content Provenance and Authenticity) signing needs a key and decisions of
+  the owner.
+
+What the Tap cannot know, an operator declares:
+
+```sh
+curl -s localhost:8467/api/sprockets/declaration -d '{"room": "Studio A", "operator": {"name": "…", "agreed": true}, "sources": [{"flow": "<flow id>", "channel": 1, "microphone": {"maker": "…", "model": "…", "pattern": "cardioid", "serial_number": "…"}, "preamplifier_gain_db": 42, "performer": {"name": "…", "agreed": true}}]}'
+```
+
+- A key that is not given stays, `null` takes it back, and a wrong key changes nothing. `channel` 0 or none is the whole flow.
+- A name needs `"agreed": true`: the person agreed to have it in the files. A name is forgotten when the Tap restarts, is not in
+  `sprockets.json`, the log, the command journal or `GET /api/sprockets`, and can be read at `GET
+  /api/sprockets/declaration`. **A name in a finished file stays there**: to take it back afterwards, delete the file and its
+  sidecar, or keep an export.
+- The room, the microphones and the preamplifier gains stay in `sprockets.json`, with the time when they were declared.
+- The picks on the FADERS strips go to the Tap when SPROCKETS opens and at each push of ENABLE CAPTURE or A/V REC in that
+  browser (`source`: `picked on FADERS channel 3`). They never replace what an operator declared here.
+
 ### A finished recording is not written to again
 
 | State | On the disk |
@@ -289,6 +338,7 @@ POST /api/sprockets   {track: {n, flow?, ch?: 0 (mono sum) | 1…, gain_db?: -20
 
 - `GET /api/sprockets/asset?uuid=<uuid>[&check=1]` finds a recording. See [The identity of a recording](#the-identity-of-a-recording).
 - `POST /api/sprockets/asset` makes a new file from a recording. See [A finished recording is not written to again](#a-finished-recording-is-not-written-to-again).
+- `GET` and `POST /api/sprockets/declaration`: what is declared for the recordings. See [The capture context](#the-capture-context).
 - `n` is the number of a track, 1 … the number of tracks (8 at the start, max. 64).
 - `{follow_mix: bool}` is also a POST field, and `GET` gives `follow_mix` (default `true`). See [Follow mix](#follow-mix).
 - `GET /api/mixmanifest` gives `{masters, anc}`: each master with its sources, and the ANC (ancillary) data.

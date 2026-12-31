@@ -5,6 +5,7 @@
 //! the commands, and lib.rs starts the writer. derive.rs writes its new files through the same `WaveWriter`, so every
 //! file gets its checksum and is made read-only in one place (`WaveWriter::close`).
 
+use super::capture_context::{coding_history, context_now, Followed, CHANGES_ELEMENT, CHANGES_ROOM, CONTEXT_ELEMENT};
 use super::identity::{checksum_text, CHECKSUM_ELEMENT, CHECKSUM_LENGTH, IDENTIFIER_ELEMENT, RECIPE_ELEMENT, SOURCE_ELEMENT};
 use super::protection::{make_read_only, NOT_READ_ONLY};
 use super::{lock, mix_follow, state, FileRow, RATE};
@@ -26,6 +27,17 @@ pub struct WaveHeader {
     pub size_at: u64,
     /// Where the checksum of the audio goes, at the close. Until then there are spaces.
     pub checksum_at: u64,
+    /// Where the changes of the capture context go, while the file is written. None: the file has no context that can change.
+    pub changes_at: Option<u64>,
+}
+
+/// What the header says of where the audio comes from.
+pub(super) enum Told<'told> {
+    Nothing,
+    /// A capture: its context at the start (capture_context.rs).
+    Captured(&'told Value),
+    /// A file made from another one.
+    Derived(&'told Origin),
 }
 
 /// The recording that a new file is made from, and what was done to it. Why: a change of audio is a new file, and the new
@@ -35,16 +47,47 @@ pub(super) struct Origin {
     pub file_name: String,
     /// What was done, as JSON (JavaScript Object Notation).
     pub recipe: String,
+    /// The context elements of the source, as they stand in its iXML chunk. Empty: none, or not taken over.
+    pub context: String,
 }
 
 /// Writes text so that it can stand in XML (Extensible Markup Language).
-fn escape_xml(text: &str) -> String {
+pub(super) fn escape_xml(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// Gives the header of a file that a capture makes. See `header_of`.
 pub fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid) -> WaveHeader {
-    header_of(tracks, samples_of_day, date, timecode, frame_rate, identifier, None)
+    header_of(tracks, samples_of_day, date, timecode, frame_rate, identifier, Told::Nothing)
+}
+
+/// The parts of the iXML chunk that say where the audio comes from: beside the other objects, and first in `WARD_BECK`.
+#[derive(Default)]
+struct ToldParts {
+    beside: String,
+    vendor: String,
+    /// Where the changes go, in bytes from the start of `vendor`.
+    changes: Option<usize>,
+}
+
+impl ToldParts {
+    fn of(told: &Told) -> ToldParts {
+        match told {
+            Told::Nothing => ToldParts::default(),
+            Told::Derived(origin) => ToldParts {
+                beside: format!("<HISTORY><{SOURCE_ELEMENT}>{}</{SOURCE_ELEMENT}><PARENT_FILENAME>{}</PARENT_FILENAME></HISTORY>", origin.identifier, escape_xml(&origin.file_name)),
+                vendor: format!("<{RECIPE_ELEMENT}>{}</{RECIPE_ELEMENT}>{}", escape_xml(&origin.recipe), origin.context),
+                changes: None,
+            },
+            Told::Captured(context) => {
+                // The iXML specification has the room, and TOD: the timecode is the time of day.
+                let room = context["room"]["value"].as_str().map(|room| format!("<LOCATION><LOCATION_NAME>{}</LOCATION_NAME></LOCATION>", escape_xml(room))).unwrap_or_default();
+                let start = format!("<{CONTEXT_ELEMENT}>{}</{CONTEXT_ELEMENT}><{CHANGES_ELEMENT}>", escape_xml(&context.to_string()));
+                let changes = start.len();
+                ToldParts { beside: format!("{room}<TIMECODE_SOURCE><PROTOCOL>TOD</PROTOCOL></TIMECODE_SOURCE>"), vendor: format!("{start}{:CHANGES_ROOM$}</{CHANGES_ELEMENT}>", "[]"), changes: Some(changes) }
+            }
+        }
+    }
 }
 
 /// Gives the header of a file: RIFF/WAVE, bext (602 bytes + coding history), the format chunk (PCM (Pulse-Code
@@ -53,13 +96,14 @@ pub fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str,
 ///
 /// Why: the bext TimeReference and the iXML put the timecode, the track names and the UUID (Universally Unique
 /// Identifier) in the file, so they go where the file goes. A file made from another one has the UUID and the name of its
-/// source in the iXML object `HISTORY`.
-pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid, origin: Option<&Origin>) -> WaveHeader {
+/// source in the iXML object `HISTORY`. A capture has its context (`told`).
+pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid, told: Told) -> WaveHeader {
     let channel_count = tracks.len().max(1) as u16;
     let mut header = Vec::new();
     header.extend_from_slice(b"RIFF\0\0\0\0WAVE");
     // bext.
-    let history = format!("A=PCM,F={RATE},W=24,M=multitrack,T=Ward-Beck SPROCKETS M411\r\n");
+    let mut history = format!("A=PCM,F={RATE},W=24,M=multitrack,T=Ward-Beck SPROCKETS M411\r\n");
+    if let Told::Captured(context) = told { history.push_str(&coding_history(context, RATE)); }
     let mut bext = vec![0u8; 602];
     let put = |buffer: &mut Vec<u8>, at: usize, length: usize, text: &str| { let text = text.as_bytes(); buffer[at..at + text.len().min(length)].copy_from_slice(&text[..text.len().min(length)]); };
     put(&mut bext, 0, 256, &format!("SPROCKETS {timecode} {frame_rate} fps: {}", tracks.join(", ")));
@@ -96,11 +140,10 @@ pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, time
     // iXML: the names of the tracks and the timecode.
     let (rate, flag) = match frame_rate { "24" => ("24/1", "NDF"), "25" => ("25/1", "NDF"), "29.97" => ("30000/1001", "DF"), "100" => ("100/1", "NDF"), _ => ("30/1", "NDF") };
     let track_list: String = tracks.iter().enumerate().map(|(track_index, track)| format!("<TRACK><CHANNEL_INDEX>{0}</CHANNEL_INDEX><INTERLEAVE_INDEX>{0}</INTERLEAVE_INDEX><NAME>{1}</NAME></TRACK>", track_index + 1, escape_xml(track))).collect();
-    let (history, recipe) = origin.map_or_else(Default::default, |origin| (
-        format!("<HISTORY><{SOURCE_ELEMENT}>{}</{SOURCE_ELEMENT}><PARENT_FILENAME>{}</PARENT_FILENAME></HISTORY>", origin.identifier, escape_xml(&origin.file_name)),
-        format!("<{RECIPE_ELEMENT}>{}</{RECIPE_ELEMENT}>", escape_xml(&origin.recipe)),
-    ));
-    let mut xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><BWFXML><IXML_VERSION>1.61</IXML_VERSION><PROJECT>WBS SPROCKETS</PROJECT><TAPE>{date}</TAPE><{IDENTIFIER_ELEMENT}>{identifier}</{IDENTIFIER_ELEMENT}><SPEED><MASTER_SPEED>{rate}</MASTER_SPEED><CURRENT_SPEED>{rate}</CURRENT_SPEED><TIMECODE_RATE>{rate}</TIMECODE_RATE><TIMECODE_FLAG>{flag}</TIMECODE_FLAG><FILE_SAMPLE_RATE>{RATE}</FILE_SAMPLE_RATE><AUDIO_BIT_DEPTH>24</AUDIO_BIT_DEPTH><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO><TIMESTAMP_SAMPLE_RATE>{RATE}</TIMESTAMP_SAMPLE_RATE></SPEED><TRACK_LIST><TRACK_COUNT>{}</TRACK_COUNT>{track_list}</TRACK_LIST>{history}<WARD_BECK>{recipe}<{CHECKSUM_ELEMENT}>", samples_of_day >> 32, samples_of_day & 0xFFFF_FFFF, tracks.len()).into_bytes();
+    let parts = ToldParts::of(&told);
+    let mut xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><BWFXML><IXML_VERSION>1.61</IXML_VERSION><PROJECT>WBS SPROCKETS</PROJECT><TAPE>{date}</TAPE><{IDENTIFIER_ELEMENT}>{identifier}</{IDENTIFIER_ELEMENT}><SPEED><MASTER_SPEED>{rate}</MASTER_SPEED><CURRENT_SPEED>{rate}</CURRENT_SPEED><TIMECODE_RATE>{rate}</TIMECODE_RATE><TIMECODE_FLAG>{flag}</TIMECODE_FLAG><FILE_SAMPLE_RATE>{RATE}</FILE_SAMPLE_RATE><AUDIO_BIT_DEPTH>24</AUDIO_BIT_DEPTH><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO><TIMESTAMP_SAMPLE_RATE>{RATE}</TIMESTAMP_SAMPLE_RATE></SPEED><TRACK_LIST><TRACK_COUNT>{}</TRACK_COUNT>{track_list}</TRACK_LIST>{}<WARD_BECK>", samples_of_day >> 32, samples_of_day & 0xFFFF_FFFF, tracks.len(), parts.beside).into_bytes();
+    let vendor_in_xml = xml.len();
+    xml.extend_from_slice(format!("{}<{CHECKSUM_ELEMENT}>", parts.vendor).as_bytes());
     let checksum_in_xml = xml.len() as u64;
     xml.extend_from_slice(&[b' '; CHECKSUM_LENGTH]);
     xml.extend_from_slice(format!("</{CHECKSUM_ELEMENT}></WARD_BECK></BWFXML>").as_bytes());
@@ -108,10 +151,11 @@ pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, time
     header.extend_from_slice(b"iXML");
     header.extend_from_slice(&(xml.len() as u32).to_le_bytes());
     let checksum_at = header.len() as u64 + checksum_in_xml;
+    let changes_at = parts.changes.map(|changes| (header.len() + vendor_in_xml + changes) as u64);
     header.extend_from_slice(&xml);
     header.extend_from_slice(b"data\0\0\0\0");
     let size_at = header.len() as u64 - 4;
-    WaveHeader { bytes: header, size_at, checksum_at }
+    WaveHeader { bytes: header, size_at, checksum_at, changes_at }
 }
 
 /// A command from the audio thread to the writer thread. `sidecar` goes beside the new file.
@@ -131,6 +175,7 @@ pub(super) struct WaveWriter {
     pub path: PathBuf,
     size_at: u64,
     checksum_at: u64,
+    changes_at: Option<u64>,
     data: u64,
     /// The checksum of the audio written until now. Why: at the close nothing has to be read again.
     checksum: Sha256,
@@ -155,7 +200,7 @@ impl WaveWriter {
         let mut file = BufWriter::with_capacity(1 << 20, file);
         file.write_all(&header.bytes)?;
         file.flush()?;
-        Ok(WaveWriter { file, path, size_at: header.size_at, checksum_at: header.checksum_at, data: 0, checksum: Sha256::new(), synced: Instant::now() })
+        Ok(WaveWriter { file, path, size_at: header.size_at, checksum_at: header.checksum_at, changes_at: header.changes_at, data: 0, checksum: Sha256::new(), synced: Instant::now() })
     }
 
     /// Makes the first file that does not exist yet of `path`, `<name> (2).wav` …
@@ -193,6 +238,17 @@ impl WaveWriter {
         file.seek(SeekFrom::Start(self.size_at))?;
         file.write_all(&(self.data.min(u32::MAX as u64) as u32).to_le_bytes())?;
         file.seek(SeekFrom::Start(end))?;
+        Ok(())
+    }
+
+    /// Writes the changes of the capture context in their room in the header. Why there and at once: a file that a crash
+    /// cuts short has them, and nothing stands after the audio.
+    fn write_changes(&mut self, changes: &str) -> std::io::Result<()> {
+        let Some(changes_at) = self.changes_at else { return Ok(()) };
+        let end = self.file.stream_position()?;
+        self.file.seek(SeekFrom::Start(changes_at))?;
+        self.file.write_all(format!("{changes:CHANGES_ROOM$}").as_bytes())?;
+        self.file.seek(SeekFrom::Start(end))?;
         Ok(())
     }
 
@@ -263,12 +319,56 @@ fn keep_newest_trouble(errors: &mut Vec<String>, trouble: Option<String>) {
     errors.extend(trouble);
 }
 
+/// Gives the capture context now of the tracks (by index). None: do not look.
+pub(super) type Look<'look> = dyn Fn(&[usize]) -> Option<Value> + 'look;
+
+/// A recording that the writer thread writes.
+struct OpenRecording {
+    id: u64,
+    identifier: Uuid,
+    file: WaveWriter,
+    /// The bytes in one sample of every track.
+    frame_size: u64,
+    followed: Option<Followed>,
+}
+
+impl OpenRecording {
+    fn write(&mut self, audio: &[u8], look: &Look) -> std::io::Result<()> {
+        self.file.write(audio)?;
+        if self.followed.as_ref().is_some_and(Followed::is_due) {
+            self.follow(look)?;
+        }
+        Ok(())
+    }
+
+    /// Looks for changes of the capture context, and writes new ones in the header and in the sidecar.
+    fn follow(&mut self, look: &Look) -> std::io::Result<()> {
+        let Some(followed) = &mut self.followed else { return Ok(()) };
+        if followed.look(self.file.data / self.frame_size, look) {
+            self.file.write_changes(&followed.text())?;
+            mix_follow::change_sidecar(&self.file.path, &self.identifier, |content| content["capture_context_changes"] = json!(followed.changes));
+        }
+        Ok(())
+    }
+
+    /// Closes the file, after a last look for changes.
+    fn close(mut self, look: &Look) -> std::io::Result<()> {
+        self.follow(look)?;
+        close_recording(&self.identifier, self.file)
+    }
+}
+
 /// The writer thread: it opens, writes and closes the files away from the audio.
 ///
 /// Errors go to the log and to the `error` of the status. A file that could not be written to its end stays writable and
 /// has no checksum: derive.rs can make a repaired copy of it.
 pub(super) fn writer(commands: Receiver<Command>) {
-    let mut open: Vec<(u64, Uuid, WaveWriter)> = Vec::new();
+    writer_with(commands, &context_now);
+}
+
+/// The writer thread, with where it looks for changes of the capture context. Why: the tests give their own.
+pub(super) fn writer_with(commands: Receiver<Command>, look: &Look) {
+    let mut open: Vec<OpenRecording> = Vec::new();
     let fail = |what: &str, path: &Path, error: std::io::Error| {
         let message = format!("{what} {}: {error}", path.display());
         wbs_log::warn("sprockets", &message);
@@ -276,22 +376,26 @@ pub(super) fn writer(commands: Receiver<Command>) {
     };
     while let Ok(command) = commands.recv() {
         match command {
-            Command::Open { id, identifier, path, header, sidecar } => match open_recording(&identifier, &path, &header, sidecar) {
-                Ok(file) => open.push((id, identifier, file)),
-                Err(error) => fail("could not open", &path, error),
-            },
+            Command::Open { id, identifier, path, header, sidecar } => {
+                let followed = Followed::new(&sidecar["capture_context"]);
+                let frame_size = 3 * sidecar["tracks"].as_array().map_or(1, |tracks| tracks.len().max(1)) as u64;
+                match open_recording(&identifier, &path, &header, sidecar) {
+                    Ok(file) => open.push(OpenRecording { id, identifier, file, frame_size, followed }),
+                    Err(error) => fail("could not open", &path, error),
+                }
+            }
             Command::Data { id, bytes } => {
-                if let Some(position) = open.iter().position(|(open_id, ..)| *open_id == id) {
-                    if let Err(error) = open[position].2.write(&bytes) {
-                        fail("could not write", &open.remove(position).2.path, error);
+                if let Some(position) = open.iter().position(|recording| recording.id == id) {
+                    if let Err(error) = open[position].write(&bytes, look) {
+                        fail("could not write", &open.remove(position).file.path, error);
                     }
                 }
             }
             Command::Close { id } => {
-                if let Some(position) = open.iter().position(|(open_id, ..)| *open_id == id) {
-                    let (_, identifier, file) = open.remove(position);
-                    let path = file.path.clone();
-                    if let Err(error) = close_recording(&identifier, file) {
+                if let Some(position) = open.iter().position(|recording| recording.id == id) {
+                    let recording = open.remove(position);
+                    let path = recording.file.path.clone();
+                    if let Err(error) = recording.close(look) {
                         fail("could not close", &path, error);
                     }
                 }
@@ -310,7 +414,7 @@ mod tests {
         assert_eq!(date_of(0, 0), "1970-01-01");
         assert_eq!(date_of(1_796_342_400 * RATE_SAMPLES, 0), "2026-12-04");
         let identifier = super::super::identity::new_identifier(0);
-        let WaveHeader { bytes: header, size_at: at, checksum_at } = broadcast_wave_header(&["TRK1 a".into(), "TRK2 b".into(), "TRK3 c".into()], 12345, "2026-12-04", "00:00:00;00", "29.97", &identifier);
+        let WaveHeader { bytes: header, size_at: at, checksum_at, .. } = broadcast_wave_header(&["TRK1 a".into(), "TRK2 b".into(), "TRK3 c".into()], 12345, "2026-12-04", "00:00:00;00", "29.97", &identifier);
         assert_eq!(&header[..4], b"RIFF");
         assert_eq!(&header[at as usize - 4..at as usize], b"data");
         assert_eq!(header.len() as u64, at + 4);

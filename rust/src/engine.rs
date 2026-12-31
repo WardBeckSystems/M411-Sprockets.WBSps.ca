@@ -4,12 +4,11 @@
 //!
 //! Why a separate file: the audio loop is the largest job of the crate. lib.rs starts `worker`.
 
-use super::broadcast_wave::{broadcast_wave_header, Command};
+use super::broadcast_wave::{header_of, Command, Told};
 use super::dsp::{Biquad, Scratch, Shape};
 use super::identity::new_identifier;
 use super::timecode::{date_of, timecode_zone_offset, local_zone_offset, timecode_label, wall, Follow, Pace, RECORD_FRAME_RATE};
 use super::{lock, state, FileRow, Mode, Sprockets, CHUNK, DAY, FILM_CHANNELS, FILM_FLOW, FILM_RING_SECONDS, FLOW, GAP_DECIBELS, MOST_CATCH_UP, OVERLAP, RATE_SAMPLES, RATE, Track, TRACKS};
-use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -108,9 +107,9 @@ fn open_file(sprockets: &mut Sprockets, commands: &Sender<Command>, id: u64, sta
         copy += 1;
     }
     let identifier = new_identifier(start_sample);
-    let header = broadcast_wave_header(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE, &identifier);
     // The writer thread puts the sidecar on the disk.
     let sidecar = super::mix_follow::sidecar(sprockets, &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), &timecode, start_sample, &tracks, &identifier);
+    let header = header_of(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE, &identifier, Told::Captured(&sidecar["capture_context"]));
     sprockets.files.push_front(FileRow { identifier, audio_checksum: None, read_only: None, path: path.to_string_lossy().into_owned(), timecode, tracks: tracks.len(), samples: 0, open: true });
     sprockets.files.truncate(12);
     let _ = commands.send(Command::Open { id, identifier, path, header, sidecar });
@@ -337,8 +336,6 @@ struct Recorder {
     pace: Pace,
     /// Opens the receivers again each second.
     tries: Every,
-    /// Asks for the NTP (Network Time Protocol) lock each 10 seconds.
-    asks: Every,
     /// The zone offset of the timecode, in seconds.
     offset: i64,
     takes: Takes,
@@ -356,7 +353,7 @@ impl Recorder {
         let pace = Pace::new(steady(epoch), time);
         let offset = timecode_zone_offset((time / RATE_SAMPLES) as i64);
         let takes = Takes { commands, current: None, tail: None, next_id: 1 };
-        Recorder { out, film, tracks, epoch, time, pace, tries: Every::new(Duration::from_secs(1)), asks: Every::new(Duration::from_secs(10)), offset, takes }
+        Recorder { out, film, tracks, epoch, time, pace, tries: Every::new(Duration::from_secs(1)), offset, takes }
     }
 
     /// The receivers and the zone offset, each second or after a change.
@@ -394,19 +391,6 @@ impl Recorder {
         }
     }
 
-    /// The NTP lock, each 10 seconds.
-    fn ask_time_lock(&mut self) {
-        if !self.asks.due(Instant::now()) {
-            return;
-        }
-        let time_status = wbs_plugin::services::ntp().status();
-        let synced = time_status.get("synchronized").and_then(Value::as_bool).unwrap_or(false);
-        let offset = time_status.pointer("/status/offset").or_else(|| time_status.get("offset")).and_then(Value::as_str).unwrap_or_default().to_string();
-        let mut sprockets = lock(state());
-        sprockets.synced = synced;
-        sprockets.time_protocol_offset = offset;
-    }
-
     /// Processes `sample_count` samples that start at timecode `start_time`: the tracks, the film, then the capture.
     fn run_samples(&mut self, start_time: u64, sample_count: usize, follow: Follow) {
         self.time = start_time;
@@ -442,10 +426,9 @@ impl Recorder {
 }
 
 impl BlockWorker for Recorder {
-    /// Follows the settings, opens what is missing and asks for the time lock.
+    /// Follows the settings and opens what is missing. The time lock comes from capture_context.rs.
     fn rewire(&mut self) {
         self.reopen();
-        self.ask_time_lock();
     }
 
     /// Processes the samples that the clock owes (at most one second), at the timecode they start at (#39: a stall is
@@ -501,7 +484,7 @@ pub(super) fn record_take(folder: &std::path::Path, sample_count: usize) -> (Pat
     sprockets.tracks[0].arm = true;
     sprockets.mode = Mode::Roll;
     let (commands, received) = std::sync::mpsc::channel();
-    let writer = std::thread::spawn(move || super::broadcast_wave::writer(received));
+    let writer = std::thread::spawn(move || super::broadcast_wave::writer_with(received, &|_: &[usize]| None));
     let mut takes = Takes { commands, current: None, tail: None, next_id: 1 };
     let samples = vec![(0..sample_count).map(|sample_index| (sample_index as f64 / 50.0).sin() * 0.5).collect::<Vec<f64>>()];
     let start = DAY + RATE_SAMPLES;
