@@ -251,6 +251,67 @@ fn the_key_arms_the_audio_on_the_boundary() {
     assert!(!step_replay(&recorder, start, false), "no take: the replay's thread ends");
     let mut sprockets = lock(state());
     (sprockets.mode, sprockets.start_at, sprockets.tracks[0].arm) = (Mode::Off, None, false);
+    drop(sprockets);
+
+    the_key_runs_its_threads_over_the_routes();
+}
+
+/// The X757 recorder and the replay as routes of the plugin registry. Why: `key` reaches them only there.
+#[derive(Default)]
+struct RouteStandIn {
+    keys: Mutex<Vec<String>>,
+    replay_reads: std::sync::atomic::AtomicUsize,
+}
+
+impl wbs_plugin::Plugin for RouteStandIn {
+    fn name(&self) -> &'static str {
+        "route-stand-in"
+    }
+    fn get(&self, path: &str, _query: &str) -> Option<wbs_plugin::RouteResult> {
+        match path {
+            "/api/x-record" => Some(Ok(wbs_plugin::json_reply(&json!({"link": {"online": true}, "readable_while_recording": true})))),
+            "/api/x-iso" => {
+                self.replay_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Some(Ok(wbs_plugin::json_reply(&json!({"link": {"online": true}, "cameras": [{"n": 1, "label": "CAM 1", "recording": true}]}))))
+            }
+            _ => None,
+        }
+    }
+    fn post(&self, path: &str, body: &str) -> Option<wbs_plugin::RouteResult> {
+        if path != "/api/x-record" {
+            return None;
+        }
+        let key = serde_json::from_str::<Value>(body).ok()?["key"].as_str()?.to_string();
+        let recording = key == "rec";
+        lock(&self.keys).push(key);
+        Some(Ok(wbs_plugin::json_reply(&json!({"link": {"online": true}, "recording": recording}))))
+    }
+}
+
+/// Waits some seconds at most for a condition that a thread of the take makes true.
+fn wait_for(what: &str, condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !condition() {
+        assert!(Instant::now() < deadline, "no {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// `key` itself: its two threads send the video keys and read the replay over the routes. A part of the test above,
+/// because both use the one take of this process.
+fn the_key_runs_its_threads_over_the_routes() {
+    let routes: &'static RouteStandIn = Box::leak(Box::default());
+    wbs_plugin::register(routes);
+    lock(state()).tracks[0].arm = true;
+    key(true).unwrap();
+    wait_for("video start", || *lock(&routes.keys) == ["rec"]);
+    wait_for("replay camera", || status()["replay_cameras"] == json!(["CAM 1"]));
+    wait_for("second reading of the replay", || routes.replay_reads.load(std::sync::atomic::Ordering::SeqCst) >= 2);
+    key(false).unwrap();
+    wait_for("video stop", || *lock(&routes.keys) == ["rec", "stop"]);
+    wait_for("end of the take", || status()["running"] == json!(false));
+    let mut sprockets = lock(state());
+    (sprockets.mode, sprockets.start_at, sprockets.stop_at, sprockets.tracks[0].arm) = (Mode::Off, None, None, false);
 }
 
 /// A recorder during whose answer the replay's thread runs once.
