@@ -9,6 +9,8 @@ struct StandIn {
     video: RefCell<Video>,
     keys: RefCell<Vec<String>>,
     cameras: RefCell<Option<Vec<Camera>>>,
+    /// The minutes left on the replay's disk; None: not known.
+    replay_disk_left_minutes: RefCell<Option<f64>>,
 }
 
 impl Recorder for StandIn {
@@ -25,11 +27,14 @@ impl Recorder for StandIn {
     fn cameras(&self) -> Option<Vec<Camera>> {
         self.cameras.borrow().clone()
     }
+    fn replay(&self) -> (Option<Vec<Camera>>, Option<f64>) {
+        (self.cameras(), *self.replay_disk_left_minutes.borrow())
+    }
 }
 
 fn stand_in(command_milliseconds: f64) -> StandIn {
     let video = Video { online: true, frames_per_second: 25.0, format: "mkv".into(), readable_while_recording: true, disk_free_megabytes: 100_000.0, command_milliseconds, ..Default::default() };
-    StandIn { video: RefCell::new(video), keys: RefCell::new(Vec::new()), cameras: RefCell::new(None) }
+    StandIn { video: RefCell::new(video), keys: RefCell::new(Vec::new()), cameras: RefCell::new(None), replay_disk_left_minutes: RefCell::new(None) }
 }
 
 /// A take pressed at sample `now`, with the video started on its boundary.
@@ -181,6 +186,29 @@ fn the_replay_cameras_that_record_are_named_and_watched() {
     assert!(alone.alarms.is_empty() && alone.json()["replay_cameras"] == json!([]));
 }
 
+/// Why: the replay stops every camera when its disk is full; ten minutes before, the take says so.
+#[test]
+fn a_low_disk_of_the_replay_is_an_alarm_while_its_cameras_record() {
+    let camera = Camera { number: 1, label: "CAM 1".into(), recording: true, write_error: String::new() };
+    let mut take = started(&stand_in(1.0), Instant::now());
+    // No camera of the replay is in the take: its disk is not this take's.
+    take.watch_replay_disk(Some(1.0));
+    assert!(take.alarms.is_empty(), "{:?}", take.alarms);
+    take.note_replay_cameras(Some(vec![camera]));
+    take.watch_replay_disk(None);
+    take.watch_replay_disk(Some(LOW_REPLAY_MINUTES));
+    assert!(take.alarms.is_empty(), "ten minutes or unknown is not low: {:?}", take.alarms);
+    take.watch_replay_disk(Some(9.9));
+    take.watch_replay_disk(Some(0.0));
+    assert_eq!(take.alarms, ["replay disk low"], "told once");
+    // The reply of X751: the minutes are read with the cameras, and -1 (not known, or nothing writes) is no reading.
+    let reply = |minutes: f64| Some(Ok(wbs_plugin::json_reply(&json!({"link": {"online": true}, "cameras": [{"n": 1, "label": "CAM 1", "recording": true, "write_error": ""}], "disk_left_min": minutes}))));
+    assert_eq!(replay_of_answer(reply(7.5)).1, Some(7.5));
+    assert_eq!(replay_of_answer(reply(-1.0)).1, None);
+    assert_eq!(replay_of_answer(Some(Ok(wbs_plugin::json_reply(&json!({"link": {"online": false}, "cameras": [], "disk_left_min": 1.0}))))).1, None, "a replay that is not reachable has no reading");
+    assert_eq!(replay_of_answer(None).1, None);
+}
+
 #[test]
 fn a_reply_of_the_replay_is_read_only_when_it_is_reachable() {
     let reply = json!({"link": {"online": true}, "cameras": [{"n": 1, "label": "CAM 1", "recording": true, "write_error": ""}]});
@@ -261,9 +289,11 @@ fn the_key_arms_the_audio_on_the_boundary() {
     lock(take()).as_mut().unwrap().start_at = Instant::now();
     assert!(step(&recorder, false));
     *recorder.cameras.borrow_mut() = Some(vec![Camera { recording: false, ..camera }]);
+    *recorder.replay_disk_left_minutes.borrow_mut() = Some(3.0);
     assert!(step(&Meanwhile(&recorder, start), true));
     let alarms = copy().unwrap().alarms;
     assert!(alarms.contains(&"replay camera CAM 1 stopped".to_string()), "{alarms:?}");
+    assert!(alarms.contains(&"replay disk low".to_string()), "the disk is read with the cameras: {alarms:?}");
     *lock(take()) = None;
     assert!(!step_replay(&recorder, start, false), "no take: the replay's thread ends");
     let mut sprockets = lock(state());
