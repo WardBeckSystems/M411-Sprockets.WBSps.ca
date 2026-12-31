@@ -375,6 +375,7 @@ A recording is named by its UUID (Universally Unique Identifier), not by its pat
 | Where | What |
 |---|---|
 | The iXML chunk of the file | `FILE_UID`: the UUID (version 7: it starts with the time of the first sample), from the moment the file opens. `WARD_BECK` / `AUDIO_SHA256`: the checksum, from the moment it closes; spaces until then |
+| The iXML chunk of a take | `WARD_BECK` / `CAPTURE_START`: the moment of the first sample on the clock of this computer, with its zone (`2026-12-30T20:15:00-05:00`). The asset catalogue of the Tap keeps it as the creation date of the take. The `bext` chunk has the local day and the time of UTC (Coordinated Universal Time), with no zone |
 | `<name>.wav.json` | `asset`: `{uuid, audio_sha256}` |
 | `<name>.wav.av.json` | `audio_uuid`, beside `audio_file` |
 | `GET /api/sprockets` | `uuid`, `audio_sha256` and `read_only` (null until the file closes) in each row of `files` |

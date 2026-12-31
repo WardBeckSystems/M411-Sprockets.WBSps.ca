@@ -40,7 +40,7 @@ fn start(sprockets: &Sprockets, kept: &Gathered, declarations: &Declarations) ->
 /// `finish` false: the Tap dies before the close, after a look that was due (so the audio waits for a look period).
 fn write_take(folder: &Path, start: &Value, parts: usize, finish: bool, look: &super::super::broadcast_wave::Look) -> PathBuf {
     let (path, identifier) = (folder.join("take.wav"), identity::new_identifier(0));
-    let header = header_of(&["TRK1".into()], 0, "2026-12-30", "00:00:00.00", "100", &identifier, Told::Captured(start));
+    let header = header_of(&["TRK1".into()], 0, "2026-12-30", "00:00:00.00", "100", &identifier, Told::Captured(start, "2026-12-30T20:15:00-05:00"));
     let sidecar = json!({"asset": {"uuid": identifier.to_string()}, "tracks": [{"n": 1}], "capture_context": start, "capture_context_changes": []});
     let (commands, received) = std::sync::mpsc::channel();
     commands.send(Command::Open { id: 1, identifier, path: path.clone(), header, sidecar }).unwrap();
@@ -107,8 +107,8 @@ fn what_is_not_known_is_left_out() {
     assert_eq!(clock_of(&json!({"synchronized": null, "daemon": "", "status": {"server": null}})), Map::new());
     assert!(!is_fresh(&Gathered::default()) && is_fresh(&Gathered { at: Some(Instant::now()), ..Gathered::default() }));
     assert!(!is_fresh(&Gathered { at: Instant::now().checked_sub(MOST_AGE), ..Gathered::default() }), "a gatherer that hangs");
-    let header = header_of(&["TRK1".into()], 0, "2026-12-30", "00:00:00.00", "100", &uuid::Uuid::nil(), Told::Captured(&known));
-    assert!(!String::from_utf8_lossy(&header.bytes).contains("LOCATION"));
+    let header = header_of(&["TRK1".into()], 0, "2026-12-30", "00:00:00.00", "100", &uuid::Uuid::nil(), Told::Captured(&known, ""));
+    assert!(!String::from_utf8_lossy(&header.bytes).contains("LOCATION") && !String::from_utf8_lossy(&header.bytes).contains("CAPTURE_START"));
 }
 
 #[test]
@@ -124,6 +124,8 @@ fn a_value_that_changes_during_the_take_stands_with_its_sample() {
     let expected = json!([{"sample": 1440, "what": "room", "now": null}, {"sample": 1440, "what": "track 1/recorder/gain_db", "now": -3.0}]);
     assert_eq!(context, json!({"start": first, "changes": expected}));
     assert_eq!(sidecar_of(&path)["capture_context_changes"], expected);
+    // The creation date of the take, with its zone, for the asset catalogue (WardBeckSystems/WBSps.ca-Site-building-tools#176).
+    assert!(String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains("<WARD_BECK><CAPTURE_START>2026-12-30T20:15:00-05:00</CAPTURE_START><CAPTURE_CONTEXT>"));
     let identity = identity::read_identity(&path).unwrap();
     assert_eq!(identity.stored_checksum, Some(identity::audio_checksum(&path, &identity).unwrap()));
 }

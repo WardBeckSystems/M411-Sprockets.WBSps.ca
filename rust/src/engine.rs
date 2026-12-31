@@ -9,7 +9,7 @@ use super::dsp::{Biquad, Scratch, Shape};
 use super::identity::new_identifier;
 use super::input::{Input, TrackClerk};
 use super::outbox::{empty_block, Outbox};
-use super::timecode::{date_of, timecode_zone_offset, local_zone_offset, timecode_label, wall, Follow, Pace, RECORD_FRAME_RATE};
+use super::timecode::{date_of, moment_of, timecode_zone_offset, local_zone_offset, timecode_label, wall, Follow, Pace, RECORD_FRAME_RATE};
 use super::{lock, state, FileRow, Mode, Sprockets, CHUNK, DAY, FILM_CHANNELS, FILM_FLOW, FILM_RING_SECONDS, FLOW, GAP_DECIBELS, MOST_CATCH_UP, MOST_TRACKS, OVERLAP, RATE_SAMPLES, RATE, Track, TRACKS};
 use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
@@ -60,7 +60,7 @@ fn open_file(sprockets: &mut Sprockets, commands: &mut Outbox, id: u64, start_sa
     let identifier = new_identifier(start_sample);
     // The writer thread puts the sidecar on the disk.
     let sidecar = super::mix_follow::sidecar(sprockets, &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), &timecode, start_sample, &tracks, &identifier);
-    let header = header_of(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE, &identifier, Told::Captured(&sidecar["capture_context"]));
+    let header = header_of(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE, &identifier, Told::Captured(&sidecar["capture_context"], &moment_of(start_sample, local_offset)));
     sprockets.files.push_front(FileRow { identifier, audio_checksum: None, read_only: None, path: path.to_string_lossy().into_owned(), timecode, tracks: tracks.len(), samples: 0, open: true });
     sprockets.files.truncate(12);
     commands.send(Command::Open { id, identifier, path, header, sidecar });
