@@ -42,6 +42,20 @@ pub(super) fn strips_of(snapshot: &Value) -> Vec<StripSource> {
         .collect()
 }
 
+/// The key `record_strips` of a POST, when it is there and on: the strips of FADERS take the tracks.
+///
+/// # Errors
+/// What [`record_strips`] refuses.
+pub(super) fn apply(sprockets: &mut Sprockets, changes: &serde_json::Map<String, Value>) -> Result<(), String> {
+    if !changes.get("record_strips").is_some_and(wbs_values::is_switched_on) {
+        return Ok(());
+    }
+    let strips = strips_of(&wbs_rackio::manifest::anc_snapshot());
+    let set = record_strips(sprockets, &strips)?;
+    wbs_log::information("sprockets", &format!("RECORD STRIPS: {set} tracks, {} strips left out", sprockets.strips_left_out.len()));
+    Ok(())
+}
+
 /// Puts each strip of `strips` on its own armed tracks, in the order of the strips. Gives how many tracks it set, and
 /// keeps the strips that got no track in `strips_left_out`. A stereo strip is never cut in two: it gets both tracks or
 /// none. With no strip it is an error and changes nothing; so is a call while the machine rolls.

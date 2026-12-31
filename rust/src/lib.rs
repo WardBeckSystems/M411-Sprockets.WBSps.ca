@@ -585,11 +585,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
         set_folder(&mut sprockets, &text);
     }
     // RECORD STRIPS: each FADERS strip with a source takes its own tracks, over what was picked (record_strips.rs).
-    if changes.get("record_strips").is_some_and(wbs_values::is_switched_on) {
-        let strips = record_strips::strips_of(&wbs_rackio::manifest::anc_snapshot());
-        let set = record_strips::record_strips(&mut sprockets, &strips)?;
-        wbs_log::information("sprockets", &format!("RECORD STRIPS: {set} tracks, {} strips left out", sprockets.strips_left_out.len()));
-    }
+    record_strips::apply(&mut sprockets, changes)?;
     if let Some(value) = changes.get("follow_mix") {
         sprockets.follow_mix = wbs_values::is_switched_on(value);
         // switched on: the masters and their sources take the tracks now, over what was picked
