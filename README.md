@@ -344,36 +344,7 @@ Hold the model number M411 for 0.6 s: the board opens.
 <!-- made:use -->
 Open the XTM at [#sprockets-2](https://xtm.wbsps.ca/#sprockets-2) and [#sprockets](https://xtm.wbsps.ca/#sprockets). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
 
-**M411 Transcription Preamplifier**
-
-1. PUSH the top screw to pick the input.
-2. PUSH ARM. The recorder takes this track.
-3. TURN GAIN to set the level.
-4. PUSH SCRATCH to cut disc noise.
-5. WATCH the VU move with the sound.
-
-**M411 SPROCKETS Film**
-
-1. PUSH the top screw to pick one input.
-2. PUSH + at TRACKS for more tracks.
-3. HOLD the PLAY head and drag it.
-4. WATCH OFFSET: the delay in film frames.
-5. WATCH the film carry the sound to PLAY.
-
-**M411 SPROCKETS Transport**
-
-1. WATCH LOCK. Green: the clock is right.
-2. PICK the folder at BIN.
-3. PUSH IN to mark a start, if needed.
-4. PUSH OUT to mark the stop, if needed.
-5. PUSH ENABLE CAPTURE. Armed tracks go to files.
-6. WATCH the new file come up below.
-
-**M411 SPROCKETS Heads**
-
-1. WATCH RECORD: the level going onto the film.
-2. PUSH the bottom screw to see the output.
-3. WATCH PLAY follow RECORD as the film arrives.
+The steps of each job are in the [Manual](#manual).
 <!-- /made:use -->
 
 ## Controls
