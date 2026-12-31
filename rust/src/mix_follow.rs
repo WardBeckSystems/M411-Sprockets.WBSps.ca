@@ -47,12 +47,12 @@ pub(super) fn follow_mix(sprockets: &mut Sprockets) -> usize {
     if flows.is_empty() {
         return 0;
     }
-    let blank = Track { flow: String::new(), label: String::new(), channel: 0, gain_decibels: 0.0, low_decibels: 0.0, high_decibels: 0.0, gap_decibels: 0.0, scratch: false, arm: false, peak: 0.0, rms: 0.0, inputs: Vec::new() };
+    let blank = Track { flow: String::new(), label: String::new(), channel: 0, gain_decibels: 0.0, low_decibels: 0.0, high_decibels: 0.0, gap_decibels: 0.0, scratch: false, arm: false, peak: 0.0, rms: 0.0, inputs: Vec::new(), strip: 0, side: 0 };
     sprockets.tracks.resize(flows.len().max(sprockets.tracks.len()).clamp(1, MOST_TRACKS), blank);
     sprockets.film.tracks = sprockets.tracks.len();
     for (track_index, track) in sprockets.tracks.iter_mut().enumerate() {
         match flows.get(track_index) {
-            Some((flow, label)) => (track.flow, track.label, track.channel, track.arm) = (flow.clone(), label.clone(), 0, true),
+            Some((flow, label)) => (track.flow, track.label, track.channel, track.arm, track.strip, track.side) = (flow.clone(), label.clone(), 0, true, 0, 0),
             None => track.arm = false,
         }
     }
@@ -78,8 +78,10 @@ pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, st
                     flow: manifest.flow.clone(), label: manifest.label.clone(), owner: manifest.master.clone(), view: String::new(), level_decibels: 0.0, channels: 2, rate_hertz: 48_000, pan: None, delay_samples: None,
                 })
             });
+            // `strip` and `side`: the FADERS strip that the track records (record_strips.rs); null for another track.
             json!({
                 "n": track_index + 1, "flow": track.flow, "label": track.label, "channel": track.channel, "gain_db": track.gain_decibels, "scratch": track.scratch,
+                "strip": (track.strip > 0).then_some(track.strip), "side": (track.strip > 0).then_some(track.side),
                 "member_of": masters.iter().filter(|manifest| manifest.sources.iter().any(|candidate| candidate.flow == track.flow)).map(|manifest| manifest.master.clone()).collect::<Vec<_>>(),
                 "is_master": masters.iter().find(|manifest| manifest.flow == track.flow).map(|manifest| manifest.master.clone()),
                 "pan": source.as_ref().and_then(|found| found.pan), "delay_samples": source.as_ref().and_then(|found| found.delay_samples),

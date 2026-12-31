@@ -22,7 +22,7 @@ pub(super) fn save() {
     }
     let sprockets = lock(state());
     let saved = json!({
-        "tracks": sprockets.tracks.iter().map(|track| json!({"flow": track.flow, "ch": track.channel, "gain_db": track.gain_decibels, "lo_db": track.low_decibels, "hi_db": track.high_decibels, "gap_db": track.gap_decibels, "scratch": track.scratch, "arm": track.arm})).collect::<Vec<_>>(),
+        "tracks": sprockets.tracks.iter().map(|track| json!({"flow": track.flow, "ch": track.channel, "gain_db": track.gain_decibels, "lo_db": track.low_decibels, "hi_db": track.high_decibels, "gap_db": track.gap_decibels, "scratch": track.scratch, "arm": track.arm, "strip": track.strip, "side": track.side})).collect::<Vec<_>>(),
         "in": sprockets.timecode_in.map(|samples_of_day| timecode_label(samples_of_day, &sprockets.frame_rate)), "out": sprockets.timecode_out.map(|samples_of_day| timecode_label(samples_of_day, &sprockets.frame_rate)),
         "fps": sprockets.frame_rate, "follow_mix": sprockets.follow_mix, "folder": sprockets.folder, "recent": sprockets.recent,
         "film": {"input": sprockets.film.input, "offset_perfs": sprockets.film.offset_perforations},
@@ -68,6 +68,9 @@ pub(super) fn restore() {
             (track_state.low_decibels, track_state.high_decibels, track_state.gap_decibels) = (trim("lo_db"), trim("hi_db"), trim("gap_db").clamp(0.0, GAP_DECIBELS));
             track_state.scratch = track.get("scratch").and_then(Value::as_bool).unwrap_or(false);
             track_state.arm = track.get("arm").and_then(Value::as_bool).unwrap_or(false);
+            // The strip that the track records (record_strips.rs). An older file has none.
+            track_state.strip = track.get("strip").and_then(Value::as_u64).unwrap_or(0) as usize;
+            track_state.side = if track_state.strip > 0 { track.get("side").and_then(Value::as_u64).unwrap_or(1).clamp(1, 2) as usize } else { 0 };
         }
     }
 }
