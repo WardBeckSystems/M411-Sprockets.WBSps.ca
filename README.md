@@ -170,6 +170,27 @@ Capture: each armed track goes into one 24-bit 48 kHz Broadcast WAVE. The timeco
 mark of the day and continues one second past it: consecutive files overlap by exactly 48 000 samples. To arm or
 disarm a track during a capture also cuts a file.
 
+### The identity of a recording
+
+A recording is named by its UUID (Universally Unique Identifier), not by its path. A renamed or moved file keeps it.
+
+| Where | What |
+|---|---|
+| The iXML chunk of the file | `FILE_UID`: the UUID (version 7: it starts with the time of the first sample), from the moment the file opens. `WARD_BECK` / `AUDIO_SHA256`: the checksum, from the moment it closes; spaces until then |
+| `<name>.wav.json` | `asset`: `{uuid, audio_sha256}` |
+| `<name>.wav.av.json` | `audio_uuid`, beside `audio_file` |
+| `GET /api/sprockets` | `uuid` and `audio_sha256` (null until the file closes) in each row of `files` |
+
+- The checksum is SHA-256 (Secure Hash Algorithm, 256 bits) of the audio data only. A header edit does not change it.
+  The writer thread counts it as it writes, so nothing is read again at the close.
+- `GET /api/sprockets/asset?uuid=<uuid>` gives where the recording is now: `{uuid, files: [{path, audio_sha256}],
+  searched}`. It reads the headers of the WAVE files in the BIN, the default folder, the recent folders and the
+  Sprockets folder of each drive, eight folders deep. A file moved elsewhere is not found until the BIN goes there.
+- `&check=1` also reads the audio (seconds for a long file) and adds `check: {state, audio_sha256}`: `unchanged`,
+  `changed`, `not sealed` (no checksum in the file: still recording, or cut short by a crash) or `unreadable`.
+- A copy has the UUID of its original: `files` gives each of them.
+- A file from before this has no UUID. It opens and plays as before, is named by its path, and is not written to.
+
 The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) does the work (`rust/`, `GET` /
 `POST /api/sprockets`). Rest the pointer on a control to see its API call. The bucket polls and draws only while it is
 on screen.
@@ -232,6 +253,7 @@ POST /api/sprockets   {track: {n, flow?, ch?: 0 (mono sum) | 1…, gain_db?: -20
                       {av: bool}  (A/V REC: audio and video)
 ```
 
+- `GET /api/sprockets/asset?uuid=<uuid>[&check=1]` finds a recording. See [The identity of a recording](#the-identity-of-a-recording).
 - `n` is the number of a track, 1 … the number of tracks (8 at the start, max. 64).
 - `{follow_mix: bool}` is also a POST field, and `GET` gives `follow_mix` (default `true`). See [Follow mix](#follow-mix).
 - `GET /api/mixmanifest` gives `{masters, anc}`: each master with its sources, and the ANC (ancillary) data.

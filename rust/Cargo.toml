@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v7"] }
 wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
 wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
 wbs-values = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }

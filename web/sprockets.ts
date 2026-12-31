@@ -21,8 +21,11 @@ export const RATE = 48000;
 export interface Track { 'n': number; flow: string; label: string; 'ch': number; 'gain_db': number; 'lo_db': number; 'hi_db': number; 'gap_db': number; scratch: boolean; arm: boolean; dbfs: number; rms: number; inputs: number[] }
 import type { Film } from './FILM';
 
-/** One row of the files list in the status. */
-export interface LbFile { path: string; tc: string; tracks: number; seconds: number; open: boolean }
+/**
+ * One row of the files list in the status. `uuid` (Universally Unique Identifier) names the recording whatever its file is
+ * called; `audio_sha256` is the checksum of its audio, null until it closes. A Tap older than them gives neither.
+ */
+export interface LbFile { path: string; uuid?: string; audio_sha256?: string | null; tc: string; tracks: number; seconds: number; open: boolean }
 /** The `av` part of the GET /api/sprockets reply: the take of the A/V record key (audio and video on one frame boundary). */
 export interface AvTake { running: boolean; phase: 'idle' | 'waiting' | 'recording' | 'stopping' | 'done'; alarm: boolean; alarms: string[] }
 

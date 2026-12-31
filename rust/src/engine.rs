@@ -6,6 +6,7 @@
 
 use super::broadcast_wave::{broadcast_wave_header, Command};
 use super::dsp::{Biquad, Scratch, Shape};
+use super::identity::new_identifier;
 use super::timecode::{date_of, timecode_zone_offset, local_zone_offset, timecode_label, wall, Follow, Pace, RECORD_FRAME_RATE};
 use super::{lock, state, FileRow, Mode, Sprockets, CHUNK, DAY, FILM_CHANNELS, FILM_FLOW, FILM_RING_SECONDS, FLOW, GAP_DECIBELS, MOST_CATCH_UP, OVERLAP, RATE_SAMPLES, RATE, Track, TRACKS};
 use serde_json::Value;
@@ -105,11 +106,12 @@ fn open_file(sprockets: &mut Sprockets, commands: &Sender<Command>, id: u64, sta
         path = PathBuf::from(&sprockets.folder).join(&date).join(format!("{date} {clock} ({copy}).wav"));
         copy += 1;
     }
-    let (header, size_at) = broadcast_wave_header(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE);
-    super::mix_follow::write_sidecar(&path, &super::mix_follow::sidecar(sprockets, &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), &timecode, start_sample, &tracks));
-    let _ = commands.send(Command::Open { id, path: path.clone(), header, size_at });
+    let identifier = new_identifier(start_sample);
+    let header = broadcast_wave_header(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE, &identifier);
+    super::mix_follow::write_sidecar(&path, &super::mix_follow::sidecar(sprockets, &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), &timecode, start_sample, &tracks, &identifier));
+    let _ = commands.send(Command::Open { id, identifier, path: path.clone(), header });
     let path_text = path.to_string_lossy().into_owned();
-    sprockets.files.push_front(FileRow { path: path_text.clone(), timecode, tracks: tracks.len(), samples: 0, open: true });
+    sprockets.files.push_front(FileRow { identifier, audio_checksum: None, path: path_text.clone(), timecode, tracks: tracks.len(), samples: 0, open: true });
     sprockets.files.truncate(12);
     Recording { id, tracks, end: None, path: path_text, buffer: Vec::new() }
 }
@@ -487,6 +489,35 @@ pub(super) fn worker(commands: Sender<Command>) {
         std::thread::sleep(PASS_PERIOD);
         recorder.pass();
     }
+}
+
+/// Records `sample_count` samples of one armed track into `folder` through the real cutter and the real writer thread.
+/// Gives the path, the UUID (Universally Unique Identifier) and the bytes of the audio.
+#[cfg(test)]
+pub(super) fn record_take(folder: &std::path::Path, sample_count: usize) -> (PathBuf, uuid::Uuid, Vec<u8>) {
+    let mut sprockets = Sprockets::fresh();
+    sprockets.folder = folder.to_string_lossy().into_owned();
+    sprockets.tracks[0].arm = true;
+    sprockets.mode = Mode::Roll;
+    let (commands, received) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || super::broadcast_wave::writer(received));
+    let mut takes = Takes { commands, current: None, tail: None, next_id: 1 };
+    let samples = vec![(0..sample_count).map(|sample_index| (sample_index as f64 / 50.0).sin() * 0.5).collect::<Vec<f64>>()];
+    let start = DAY + RATE_SAMPLES;
+    for sample_index in 0..sample_count {
+        let sample_time = start + sample_index as u64;
+        takes.cut(&mut sprockets, sample_time, sample_time % DAY, &[0]);
+        takes.add_sample(&samples, sample_index);
+    }
+    let audio = takes.current.as_ref().map(|recording| recording.buffer.clone()).unwrap_or_default();
+    takes.send(&mut sprockets);
+    sprockets.mode = Mode::Off;
+    takes.cut(&mut sprockets, start + sample_count as u64, RATE_SAMPLES, &[0]);
+    drop(takes);
+    writer.join().unwrap();
+    let row = sprockets.files.pop_front().unwrap();
+    assert!(!row.open);
+    (row.path.into(), row.identifier, audio)
 }
 
 /// Drives the steps of one pass with no thread, on a machine of its own, and reads the samples that come out.
