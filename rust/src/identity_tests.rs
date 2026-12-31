@@ -166,9 +166,10 @@ fn a_take_cut_short_by_a_crash_has_its_identifier_and_is_not_sealed() {
 
 #[test]
 fn a_size_that_the_header_cannot_say_goes_to_the_end_in_whole_frames() {
-    assert_eq!(audio_length(6, 100, 107, 3), 6);
-    assert_eq!(audio_length(u64::from(u32::MAX), 100, 5_000_000_100, 6), 4_999_999_998, "above 4 gigabytes");
-    assert_eq!(audio_length(500, 100, 110, 3), 9, "cut short");
+    assert_eq!(audio_length(Some(6), 100, 107, 3), 6);
+    assert_eq!(audio_length(None, 100, 5_000_000_100, 6), 4_999_999_998, "above 4 gigabytes, from before RF64");
+    assert_eq!(audio_length(Some(4_999_999_992), 100, 5_000_000_100, 6), 4_999_999_992, "above 4 gigabytes in RF64");
+    assert_eq!(audio_length(Some(500), 100, 110, 3), 9, "cut short");
 }
 
 #[test]

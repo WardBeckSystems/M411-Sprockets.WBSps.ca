@@ -12,6 +12,11 @@ publish = false
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"
 sha2 = "0.10"
+# a FLAC (Free Lossless Audio Codec) copy: this one writes it (MIT or Apache-2.0) …
+flac-codec = "1.3"
+# … and the decoder that the players of the Tap have already (MPL-2.0) reads it back
+symphonia-core = "0.5"
+symphonia-bundle-flac = "0.5"
 uuid = { version = "1", features = ["v7"] }
 wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }
 wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "0df22941891050503d59756e6fcc47556fdf4607" }

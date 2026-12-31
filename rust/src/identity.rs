@@ -14,7 +14,7 @@
 //! takes random bits.
 
 use super::capture_context::{CHANGES_ELEMENT, CONTEXT_ELEMENT};
-use super::protection;
+use super::{flac_copy, long_wave, protection};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -63,6 +63,14 @@ pub struct WaveIdentity {
     /// The first byte of the audio, and its length in bytes.
     audio_start: u64,
     audio_length: u64,
+    /// The file is a FLAC copy (flac_copy.rs): its audio has no such place, because it must be decoded.
+    is_flac: bool,
+}
+
+impl WaveIdentity {
+    pub(super) fn of_flac(identifier: Option<Uuid>, stored_checksum: Option<String>, source: Option<Uuid>) -> WaveIdentity {
+        WaveIdentity { identifier, stored_checksum, source, audio_start: 0, audio_length: 0, is_flac: true }
+    }
 }
 
 /// All that a new file made from this one needs: its identity, its format, its place in the day and its tracks.
@@ -110,7 +118,7 @@ fn context_elements(xml: &str) -> String {
 /// Reads the capture context of the Broadcast WAVE file at `path`: `{start, changes}` (capture_context.rs). What the file does
 /// not have is left out.
 pub fn read_capture_context(path: &Path) -> Result<Value, String> {
-    let xml = read_details(path)?.context;
+    let xml = if flac_copy::is_flac(path) { flac_copy::context_of(path)? } else { read_details(path)?.context };
     let parts = [("start", CONTEXT_ELEMENT), ("changes", CHANGES_ELEMENT)];
     Ok(Value::Object(parts.into_iter().filter_map(|(key, name)| Some((key.to_string(), context_part(&xml, name)?))).collect()))
 }
@@ -137,17 +145,20 @@ fn chunk_header(file: &mut impl Read) -> Option<([u8; 4], u64)> {
     name.iter().all(|letter| (b' '..=b'~').contains(letter)).then_some((name, u64::from(size)))
 }
 
-/// Gives the length of the audio that starts at `audio_start`, when its chunk says `size`.
+/// Gives the length of the audio that starts at `audio_start`, when the file says `size`. None: it does not say one.
 ///
-/// Why: a file above 4 gigabytes cannot say its size, and a damaged one says too much. Then the audio goes to the end of
-/// the file, in whole frames (this leaves out the padding byte).
-fn audio_length(size: u64, audio_start: u64, file_length: u64, frame_size: u64) -> u64 {
+/// Why: a recording above 4 gigabytes from before RF64 (long_wave.rs) does not say its size, and a damaged file says too
+/// much. Then the audio goes to the end of the file, in whole frames (this leaves out the padding byte).
+fn audio_length(size: Option<u64>, audio_start: u64, file_length: u64, frame_size: u64) -> u64 {
     let present = file_length - audio_start.min(file_length);
-    if size < u64::from(u32::MAX) && size <= present { size } else { present - present % frame_size.max(1) }
+    size.filter(|size| *size <= present).unwrap_or(present - present % frame_size.max(1))
 }
 
-/// Reads the identity of the Broadcast WAVE file at `path`. It reads the chunk headers and the iXML, not the audio.
+/// Reads the identity of the Broadcast WAVE file or the FLAC copy at `path`. It reads the headers, not the audio.
 pub fn read_identity(path: &Path) -> Result<WaveIdentity, String> {
+    if flac_copy::is_flac(path) {
+        return flac_copy::read_identity(path);
+    }
     read_details(path).map(|details| details.identity)
 }
 
@@ -159,11 +170,13 @@ pub(super) fn read_details(path: &Path) -> Result<WaveDetails, String> {
     let mut file = BufReader::new(file);
     let mut form = [0u8; 12];
     file.read_exact(&mut form).map_err(fail)?;
-    if &form[..4] != b"RIFF" || &form[8..] != b"WAVE" {
-        return Err(format!("{}: not a WAVE file", path.display()));
+    let is_long = long_wave::is_long(&form[..4]);
+    if !(is_long || &form[..4] == b"RIFF") || &form[8..] != b"WAVE" {
+        let what = if &form[..4] == b"fLaC" { "a FLAC copy; use the recording that it was made from" } else { "not a WAVE file" };
+        return Err(format!("{}: {what}", path.display()));
     }
     let (mut position, mut frame_size, mut audio, mut xml) = (12u64, 1u64, None, None);
-    let (mut format, mut bext) = (Vec::new(), Vec::new());
+    let (mut format, mut bext, mut long_size) = (Vec::new(), Vec::new(), None);
     while let Some((name, size)) = chunk_header(&mut file) {
         let start = position + 8;
         let mut length = size;
@@ -173,11 +186,17 @@ pub(super) fn read_details(path: &Path) -> Result<WaveDetails, String> {
                 file.by_ref().take(size.min(16)).read_to_end(&mut format).map_err(fail)?;
                 frame_size = format.get(12..14).map_or(1, |bytes| u64::from(u16::from_le_bytes([bytes[0], bytes[1]])));
             }
+            b"ds64" if is_long => {
+                let mut sizes = Vec::new();
+                file.by_ref().take(size.min(16)).read_to_end(&mut sizes).map_err(fail)?;
+                long_size = long_wave::audio_size_in(&sizes);
+            }
             b"bext" if bext.is_empty() => {
                 file.by_ref().take(size.min(602)).read_to_end(&mut bext).map_err(fail)?;
             }
             b"data" if audio.is_none() => {
-                length = audio_length(size, start, file_length, frame_size);
+                let said = if size == u64::from(long_wave::SIZE_IS_ELSEWHERE) { long_size } else { Some(size) };
+                length = audio_length(said, start, file_length, frame_size);
                 audio = Some((start, length));
             }
             b"iXML" if xml.is_none() => {
@@ -199,6 +218,7 @@ pub(super) fn read_details(path: &Path) -> Result<WaveDetails, String> {
         source: identifier_in(SOURCE_ELEMENT),
         audio_start,
         audio_length,
+        is_flac: false,
     };
     let (date, samples_of_day) = origination(&bext);
     Ok(WaveDetails { identity, format, date, samples_of_day, track_names: track_names(&xml), context: context_elements(&xml), frame_size, bytes_to_end: file_length.saturating_sub(audio_start) })
@@ -206,6 +226,9 @@ pub(super) fn read_details(path: &Path) -> Result<WaveDetails, String> {
 
 /// Reads all the audio of the file at `path` and gives its checksum. It takes seconds for a long file.
 pub fn audio_checksum(path: &Path, identity: &WaveIdentity) -> Result<String, String> {
+    if identity.is_flac {
+        return flac_copy::checksum_of(path);
+    }
     checksum_of(path, identity.audio_start, identity.audio_length)
 }
 
@@ -224,14 +247,19 @@ pub(super) fn checksum_of(path: &Path, start: u64, length: u64) -> Result<String
     }
 }
 
-/// Adds the WAVE files under `folder` to `waves`. It does not follow links, so it cannot go in circles.
+/// Tells whether `path` has the extension of a recording or of a copy of one.
+fn is_recording_name(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| ["wav", "flac"].iter().any(|known| extension.eq_ignore_ascii_case(known)))
+}
+
+/// Adds the WAVE and FLAC files under `folder` to `waves`. It does not follow links, so it cannot go in circles.
 fn waves_under(folder: &Path, depth: usize, waves: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for entry in entries.flatten() {
         let (Ok(kind), path) = (entry.file_type(), entry.path()) else { continue };
         if kind.is_dir() && depth > 0 {
             waves_under(&path, depth - 1, waves);
-        } else if kind.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("wav")) {
+        } else if kind.is_file() && is_recording_name(&path) {
             waves.push(path);
         }
     }

@@ -5,6 +5,7 @@
 //! ```text
 //! POST /api/sprockets/asset   {uuid, make: "export", first_sample?, end_sample?, gain_db?, fade_in_samples?, fade_out_samples?}
 //!                             {uuid, make: "repair"}
+//!                             {uuid, make: "flac", context?: true}
 //! ```
 //!
 //! - The new file stands beside its source: `<name> export.wav`, `<name> repair.wav`, with a number when that name is
@@ -17,9 +18,13 @@
 //! - A repair takes all the audio that is in the file, to its end: the sizes in the header of a file that a crash cut
 //!   short are up to one second old. The broken file stays as it is.
 //!
+//! - A FLAC (Free Lossless Audio Codec) copy has the same samples (flac_copy.rs). It can go to other people too, so it has
+//!   the capture context only when the request says `context: true`.
+//!
 //! Why a separate file: this work runs on the thread of the request, away from the audio thread and the writer thread.
 
 use super::broadcast_wave::{header_of, Closed, Origin, Told, WaveWriter};
+use super::flac_copy::{self, Recording};
 use super::identity::{checksum_of, find, new_identifier, read_details, WaveDetails};
 use super::timecode::{timecode_label, RECORD_FRAME_RATE};
 use super::{mix_follow, RATE};
@@ -107,19 +112,26 @@ struct Source {
     path: PathBuf,
     identifier: Uuid,
     details: WaveDetails,
+    channel_count: u16,
+    sample_rate: u32,
+    bit_depth: u16,
 }
 
 impl Source {
-    /// Reads the headers of the file at `path`. Only the format that SPROCKETS writes is taken.
-    fn read(identifier: Uuid, path: PathBuf) -> Result<Source, String> {
+    /// Reads the headers of the file at `path`. An export and a repair take only the format that SPROCKETS writes. A FLAC
+    /// copy takes 16 bits and other sample rates too, because it changes no sample.
+    fn read(identifier: Uuid, path: PathBuf, takes_all: bool) -> Result<Source, String> {
         let details = read_details(&path)?;
         let field = |at: usize| details.format.get(at..at + 2).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
-        let rate = details.format.get(4..8).map_or(0, |bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
-        let whole = field(2) > 0 && details.frame_size == u64::from(field(2)) * SAMPLE_SIZE as u64;
-        if !matches!(field(0), 1 | 0xFFFE) || field(14) != 24 || rate != RATE || !whole {
-            return Err(format!("{}: not 24-bit PCM (Pulse-Code Modulation) at {RATE} Hz", path.display()));
+        let sample_rate = details.format.get(4..8).map_or(0, |bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+        let (channel_count, bit_depth) = (field(2), field(14));
+        let whole = channel_count > 0 && details.frame_size == u64::from(channel_count) * u64::from(bit_depth / 8);
+        let known = if takes_all { matches!(bit_depth, 16 | 24) } else { bit_depth == 24 && sample_rate == RATE };
+        if !matches!(field(0), 1 | 0xFFFE) || !known || !whole {
+            let wanted = if takes_all { "16-bit or 24-bit PCM (Pulse-Code Modulation)".into() } else { format!("24-bit PCM (Pulse-Code Modulation) at {RATE} Hz") };
+            return Err(format!("{}: not {wanted}", path.display()));
         }
-        Ok(Source { path, identifier, details })
+        Ok(Source { path, identifier, details, channel_count, sample_rate, bit_depth })
     }
 
     /// Checks that the file is finished and that its audio still has its checksum.
@@ -191,26 +203,69 @@ fn name_of(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
+/// A new file: what was done, its identifier, its path and how it closed.
+type Made = (Value, (Uuid, PathBuf, Closed));
+
 /// Makes the export of the first finished copy whose audio has not changed.
-fn export(request: &Map<String, Value>, sources: Vec<Source>) -> Result<(Source, Value, (Uuid, PathBuf, Closed), u64), String> {
+fn export(request: &Map<String, Value>, sources: Vec<Source>) -> Result<Value, String> {
     let source = first_good(sources, Source::check_unchanged)?.0;
     let frame_size = source.details.frame_size;
     let recipe = Recipe::read(request, source.details.audio_length() / frame_size)?;
     let mut clipped = 0;
     let (start, length) = (recipe.first_frame * frame_size, (recipe.end_frame - recipe.first_frame) * frame_size);
     let made = source.copy(&recipe.json(), start, length, |audio, first| clipped += recipe.apply(audio, first, frame_size as usize))?;
-    Ok((source, recipe.json(), made, clipped))
+    let mut reply = tell_made(&source, (recipe.json(), made));
+    reply["clipped_samples"] = json!(clipped);
+    Ok(reply)
 }
 
 /// Makes the repaired copy of the first file that can be repaired. When one copy is whole there is nothing to repair.
-fn repair(sources: Vec<Source>) -> Result<(Source, Value, (Uuid, PathBuf, Closed), u64), String> {
+fn repair(sources: Vec<Source>) -> Result<Value, String> {
     if let Some(whole) = sources.iter().find(|source| source.check_unchanged().is_ok()) {
         return Err(format!("{}: finished and unchanged, there is nothing to repair", whole.path.display()));
     }
     let (source, length) = first_good(sources, Source::repairable_length)?;
     let recipe = json!({"make": "repair", "samples": length / source.details.frame_size, "samples_in_header": source.details.audio_length() / source.details.frame_size});
     let made = source.copy(&recipe, 0, length, |_, _| {})?;
-    Ok((source, recipe, made, 0))
+    let mut reply = tell_made(&source, (recipe, made));
+    reply["clipped_samples"] = json!(0);
+    Ok(reply)
+}
+
+/// Makes the FLAC copy of the first finished copy whose audio has not changed: one file for each eight tracks.
+fn flac(request: &Map<String, Value>, sources: Vec<Source>) -> Result<Value, String> {
+    if let Some(key) = request.keys().find(|key| !["uuid", "make", "context"].contains(&key.as_str())) {
+        return Err(format!("{key}: a FLAC copy has uuid, make, context; an export can change the audio first"));
+    }
+    let keeps_context = request.get("context").map_or(Some(false), Value::as_bool).ok_or("context is true or false")?;
+    let source = first_good(sources, Source::check_unchanged)?.0;
+    let recording = Recording {
+        path: &source.path,
+        identifier: source.identifier,
+        checksum: source.details.identity.stored_checksum.as_deref().unwrap_or_default(),
+        details: &source.details,
+        sample_rate: source.sample_rate,
+        bit_depth: source.bit_depth,
+        channel_count: usize::from(source.channel_count),
+    };
+    let copies = flac_copy::copy(&recording, keeps_context)?;
+    let files: Vec<Value> = copies.into_iter().map(|copy| tell_made(&source, (copy.recipe, (copy.identifier, copy.path, copy.closed)))).collect();
+    Ok(json!({"files": files}))
+}
+
+/// Writes the sidecar of a new file, tells the log, and gives the answer for it.
+fn tell_made(source: &Source, (recipe, (made, path, closed)): Made) -> Value {
+    let derived_from = json!({"uuid": source.identifier.to_string(), "audio_sha256": source.details.identity.stored_checksum, "file": name_of(&source.path), "recipe": recipe});
+    let asset = json!({"uuid": made.to_string(), "audio_sha256": closed.checksum});
+    mix_follow::write_sidecar(&path, &json!({"schema": "wbs-sprockets-derived/1", "file": name_of(&path), "asset": asset, "derived_from": derived_from}));
+    wbs_log::information("sprockets", &format!("{}: {} from {}", recipe["make"].as_str().unwrap_or_default(), path.display(), source.path.display()));
+    if let Some(reason) = &closed.not_read_only {
+        wbs_log::warn("sprockets", &format!("{} {}: {reason}", super::protection::NOT_READ_ONLY, path.display()));
+    }
+    json!({
+        "uuid": made.to_string(), "path": path.to_string_lossy(), "audio_sha256": closed.checksum,
+        "read_only": closed.not_read_only.is_none(), "not_read_only": closed.not_read_only, "derived_from": derived_from,
+    })
 }
 
 /// Gives the first source that passes `check`, with what the check gave. None passes: the reason of the first.
@@ -230,32 +285,25 @@ pub(super) fn make(request: &Map<String, Value>, folders: &[PathBuf]) -> Result<
     let text = |key: &str| request.get(key).and_then(Value::as_str).unwrap_or_default().trim();
     let identifier = Uuid::parse_str(text("uuid")).map_err(|_| "uuid is the identifier of a recording".to_string())?;
     let work = text("make");
-    if !["export", "repair"].contains(&work) {
-        return Err("make is \"export\" or \"repair\"".into());
+    if !["export", "repair", "flac"].contains(&work) {
+        return Err("make is \"export\", \"repair\" or \"flac\"".into());
     }
     let paths = find(identifier, folders);
     if paths.is_empty() {
         return Err(format!("{identifier}: no such recording in the folders of the bin"));
     }
-    let sources = paths.into_iter().map(|path| Source::read(identifier, path)).collect::<Vec<_>>();
+    let sources = paths.into_iter().map(|path| Source::read(identifier, path, work == "flac")).collect::<Vec<_>>();
     // One copy in another format does not stop the others.
     let first_error = sources.iter().find_map(|source| source.as_ref().err().cloned());
     let sources: Vec<Source> = sources.into_iter().flatten().collect();
     if sources.is_empty() {
         return Err(first_error.unwrap_or_default());
     }
-    let (source, recipe, (made, path, closed), clipped) = if work == "export" { export(request, sources)? } else { repair(sources)? };
-    let derived_from = json!({"uuid": identifier.to_string(), "audio_sha256": source.details.identity.stored_checksum, "file": name_of(&source.path), "recipe": recipe});
-    let asset = json!({"uuid": made.to_string(), "audio_sha256": closed.checksum});
-    mix_follow::write_sidecar(&path, &json!({"schema": "wbs-sprockets-derived/1", "file": name_of(&path), "asset": asset, "derived_from": derived_from}));
-    wbs_log::information("sprockets", &format!("{work}: {} from {}", path.display(), source.path.display()));
-    if let Some(reason) = &closed.not_read_only {
-        wbs_log::warn("sprockets", &format!("{} {}: {reason}", super::protection::NOT_READ_ONLY, path.display()));
+    match work {
+        "export" => export(request, sources),
+        "repair" => repair(sources),
+        _ => flac(request, sources),
     }
-    Ok(json!({
-        "uuid": made.to_string(), "path": path.to_string_lossy(), "audio_sha256": closed.checksum, "clipped_samples": clipped,
-        "read_only": closed.not_read_only.is_none(), "not_read_only": closed.not_read_only, "derived_from": derived_from,
-    }))
 }
 
 #[cfg(test)]

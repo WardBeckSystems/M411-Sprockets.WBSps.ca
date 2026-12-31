@@ -8,7 +8,7 @@
 use super::capture_context::{coding_history, context_now, Followed, CHANGES_ELEMENT, CHANGES_ROOM, CONTEXT_ELEMENT};
 use super::identity::{checksum_text, CHECKSUM_ELEMENT, CHECKSUM_LENGTH, IDENTIFIER_ELEMENT, RECIPE_ELEMENT, SOURCE_ELEMENT};
 use super::protection::{make_read_only, NOT_READ_ONLY};
-use super::{lock, mix_follow, state, FileRow, RATE};
+use super::{lock, long_wave, mix_follow, state, FileRow, RATE};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -29,6 +29,8 @@ pub struct WaveHeader {
     pub checksum_at: u64,
     /// Where the changes of the capture context go, while the file is written. None: the file has no context that can change.
     pub changes_at: Option<u64>,
+    /// The bytes in one sample of every track.
+    pub frame_size: u64,
 }
 
 /// What the header says of where the audio comes from.
@@ -90,7 +92,7 @@ impl ToldParts {
     }
 }
 
-/// Gives the header of a file: RIFF/WAVE, bext (602 bytes + coding history), the format chunk (PCM (Pulse-Code
+/// Gives the header of a file: RIFF/WAVE, the empty place for the sizes of a long file (long_wave.rs), bext (602 bytes + coding history), the format chunk (PCM (Pulse-Code
 /// Modulation), or EXTENSIBLE above two
 /// channels), iXML, then the header of the data chunk.
 ///
@@ -99,8 +101,7 @@ impl ToldParts {
 /// source in the iXML object `HISTORY`. A capture has its context (`told`).
 pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid, told: Told) -> WaveHeader {
     let channel_count = tracks.len().max(1) as u16;
-    let mut header = Vec::new();
-    header.extend_from_slice(b"RIFF\0\0\0\0WAVE");
+    let mut header = long_wave::short_start();
     // bext.
     let mut history = format!("A=PCM,F={RATE},W=24,M=multitrack,T=Ward-Beck SPROCKETS M411\r\n");
     if let Told::Captured(context) = told { history.push_str(&coding_history(context, RATE)); }
@@ -155,7 +156,7 @@ pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, time
     header.extend_from_slice(&xml);
     header.extend_from_slice(b"data\0\0\0\0");
     let size_at = header.len() as u64 - 4;
-    WaveHeader { bytes: header, size_at, checksum_at, changes_at }
+    WaveHeader { bytes: header, size_at, checksum_at, changes_at, frame_size: u64::from(align) }
 }
 
 /// A command from the audio thread to the writer thread. `sidecar` goes beside the new file.
@@ -176,6 +177,11 @@ pub(super) struct WaveWriter {
     size_at: u64,
     checksum_at: u64,
     changes_at: Option<u64>,
+    frame_size: u64,
+    /// The file is an RF64 file from now on (long_wave.rs).
+    is_long: bool,
+    /// The largest size that goes in a 32-bit field. Why a field: the tests make it small.
+    largest_short_size: u64,
     data: u64,
     /// The checksum of the audio written until now. Why: at the close nothing has to be read again.
     checksum: Sha256,
@@ -188,6 +194,20 @@ pub(super) struct Closed {
     pub not_read_only: Option<String>,
 }
 
+/// Makes the first file that does not exist yet of `path`, `<name> (2)` … with the same extension. Also gives its path.
+pub(super) fn new_file(path: &Path) -> std::io::Result<(File, PathBuf)> {
+    let part = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let (stem, extension) = (part(path.file_stem()), part(path.extension()));
+    let mut candidate = path.to_path_buf();
+    for number in 2..=MOST_NAMES {
+        match File::create_new(&candidate) {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => candidate = path.with_file_name(format!("{stem} ({number}).{extension}")),
+            result => return result.map(|file| (file, candidate)),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
 impl WaveWriter {
     /// Makes a new file at `path` and writes its header through to the disk file. When the name is taken, the new file is
     /// `<name> (2).wav`, `<name> (3).wav` …
@@ -196,24 +216,11 @@ impl WaveWriter {
     /// never emptied. Two Taps that record to one network folder cut at the same second and ask for the same name.
     pub fn create(path: &Path, header: &WaveHeader) -> std::io::Result<WaveWriter> {
         path.parent().map(std::fs::create_dir_all).unwrap_or(Ok(()))?;
-        let (file, path) = WaveWriter::new_file(path)?;
+        let (file, path) = new_file(path)?;
         let mut file = BufWriter::with_capacity(1 << 20, file);
         file.write_all(&header.bytes)?;
         file.flush()?;
-        Ok(WaveWriter { file, path, size_at: header.size_at, checksum_at: header.checksum_at, changes_at: header.changes_at, data: 0, checksum: Sha256::new(), synced: Instant::now() })
-    }
-
-    /// Makes the first file that does not exist yet of `path`, `<name> (2).wav` …
-    fn new_file(path: &Path) -> std::io::Result<(File, PathBuf)> {
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        let mut candidate = path.to_path_buf();
-        for number in 2..=MOST_NAMES {
-            match File::create_new(&candidate) {
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => candidate = path.with_file_name(format!("{stem} ({number}).wav")),
-                result => return result.map(|file| (file, candidate)),
-            }
-        }
-        Err(std::io::ErrorKind::AlreadyExists.into())
+        Ok(WaveWriter { file, path, size_at: header.size_at, checksum_at: header.checksum_at, changes_at: header.changes_at, frame_size: header.frame_size, is_long: false, largest_short_size: long_wave::LARGEST_SHORT_SIZE, data: 0, checksum: Sha256::new(), synced: Instant::now() })
     }
 
     /// Adds audio. It corrects the sizes in the header each second. Why: a file that a crash cuts short still opens.
@@ -228,17 +235,33 @@ impl WaveWriter {
         Ok(())
     }
 
-    /// Writes the sizes of the file and of its audio in the header.
+    /// Writes the sizes of the file and of its audio in the header. A file that became too long for them becomes RF64.
     fn fix_sizes(&mut self) -> std::io::Result<()> {
         self.file.flush()?;
-        let file = self.file.get_mut();
-        let end = file.stream_position()?;
-        file.seek(SeekFrom::Start(4))?;
-        file.write_all(&((end - 8).min(u32::MAX as u64) as u32).to_le_bytes())?;
-        file.seek(SeekFrom::Start(self.size_at))?;
-        file.write_all(&(self.data.min(u32::MAX as u64) as u32).to_le_bytes())?;
-        file.seek(SeekFrom::Start(end))?;
+        let end = self.file.stream_position()?;
+        let becomes_long = !self.is_long && end - 8 > self.largest_short_size;
+        self.is_long |= becomes_long;
+        if self.is_long {
+            // One write, so that no reader and no crash finds half of it.
+            self.write_at(0, &long_wave::long_start(end, self.data, self.frame_size))?;
+        } else {
+            self.write_at(4, &((end - 8) as u32).to_le_bytes())?;
+            self.write_at(self.size_at, &(self.data as u32).to_le_bytes())?;
+        }
+        if becomes_long {
+            // Until this write the size of the audio is that of one second ago, which is right for a crash here too.
+            self.write_at(self.size_at, &long_wave::SIZE_IS_ELSEWHERE.to_le_bytes())?;
+            wbs_log::information("sprockets", &format!("{} passed 4 GB: it is an RF64 file now", self.path.display()));
+        }
+        self.file.seek(SeekFrom::Start(end))?;
         Ok(())
+    }
+
+    /// Writes `bytes` at byte `position` of the file, through to the disk file.
+    fn write_at(&mut self, position: u64, bytes: &[u8]) -> std::io::Result<()> {
+        self.file.seek(SeekFrom::Start(position))?;
+        self.file.write_all(bytes)?;
+        self.file.flush()
     }
 
     /// Writes the changes of the capture context in their room in the header. Why there and at once: a file that a crash
@@ -246,8 +269,7 @@ impl WaveWriter {
     fn write_changes(&mut self, changes: &str) -> std::io::Result<()> {
         let Some(changes_at) = self.changes_at else { return Ok(()) };
         let end = self.file.stream_position()?;
-        self.file.seek(SeekFrom::Start(changes_at))?;
-        self.file.write_all(format!("{changes:CHANGES_ROOM$}").as_bytes())?;
+        self.write_at(changes_at, format!("{changes:CHANGES_ROOM$}").as_bytes())?;
         self.file.seek(SeekFrom::Start(end))?;
         Ok(())
     }
@@ -258,10 +280,8 @@ impl WaveWriter {
             self.file.write_all(&[0])?;
         }
         self.fix_sizes()?;
-        let checksum = checksum_text(self.checksum);
-        self.file.seek(SeekFrom::Start(self.checksum_at))?;
-        self.file.write_all(checksum.as_bytes())?;
-        self.file.flush()?;
+        let checksum = checksum_text(std::mem::take(&mut self.checksum));
+        self.write_at(self.checksum_at, checksum.as_bytes())?;
         Ok(Closed { checksum, not_read_only: make_read_only(self.file.get_ref()).err() })
     }
 }
@@ -403,6 +423,10 @@ pub(super) fn writer_with(commands: Receiver<Command>, look: &Look) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "long_wave_tests.rs"]
+mod long_wave_tests;
 
 #[cfg(test)]
 mod tests {

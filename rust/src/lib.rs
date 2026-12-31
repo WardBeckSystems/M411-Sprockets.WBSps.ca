@@ -29,7 +29,7 @@
 //! ```text
 //! GET  /api/sprockets   all: tracks, transport, timecode, NTP lock, files, meters, free disk
 //! GET  /api/sprockets/asset?uuid=<uuid>[&check=1]   where a recording is now, whatever its name (identity.rs)
-//! POST /api/sprockets/asset   {uuid, make: "export" | "repair", …}   a new file made from a recording (derive.rs)
+//! POST /api/sprockets/asset   {uuid, make: "export" | "repair" | "flac", …}   a new file made from a recording (derive.rs)
 //! GET  /api/sprockets/declaration   what an operator declared for the recordings (declaration.rs)
 //! POST /api/sprockets/declaration   {room?, operator?, sources?: [{flow, channel?, microphone?, …}]}
 //! POST /api/sprockets   {av: true | false} (audio and video on one frame boundary, av_record.rs) ·
@@ -45,7 +45,7 @@
 //!
 //! This file holds the state, the status, the POST changes and the start. The other jobs are in their own files:
 //! timecode.rs (timecode and the clock), dsp.rs (SCRATCH and the equaliser trims), broadcast_wave.rs (the Broadcast WAVE header and the
-//! writer thread), engine.rs (the audio thread), identity.rs (the identifier and the checksum of a recording), protection.rs (a finished file is read-only), derive.rs (a change is a new file), declaration.rs (what an operator declares), capture_context.rs (the context that each file carries), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
+//! writer thread), engine.rs (the audio thread), identity.rs (the identifier and the checksum of a recording), long_wave.rs (a file above 4 gigabytes), protection.rs (a finished file is read-only), derive.rs (a change is a new file), flac_copy.rs (a FLAC (Free Lossless Audio Codec) copy), declaration.rs (what an operator declares), capture_context.rs (the context that each file carries), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
 //! plugin.rs (the Tap host). The Tap host uses this crate through `plug`.
 
 mod av_record;
@@ -55,8 +55,10 @@ mod declaration;
 mod derive;
 mod dsp;
 mod engine;
+mod flac_copy;
 mod folders;
 mod identity;
+mod long_wave;
 mod mix_follow;
 mod plugin;
 mod protection;

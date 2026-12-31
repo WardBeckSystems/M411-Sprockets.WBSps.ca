@@ -170,6 +170,12 @@ Capture: each armed track goes into one 24-bit 48 kHz Broadcast WAVE. The timeco
 mark of the day and continues one second past it: consecutive files overlap by exactly 48 000 samples. To arm or
 disarm a track during a capture also cuts a file.
 
+A file that passes 4 GB (ten minutes of 50 tracks or more) becomes RF64 while it is recorded: the same chunks, with
+64-bit sizes in the chunk `ds64`, which takes the place of the empty chunk `JUNK` at the start. Shorter files stay WAVE files.
+Not every program opens RF64; ffmpeg and libsndfile (and the programs made with them) do.
+GStreamer 1.24 plays only its first 2 GB. See
+[AUDIO-FORMATS.md](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap/blob/main/docs/AUDIO-FORMATS.md) of the Tap.
+
 ### The identity of a recording
 
 A recording is named by its UUID (Universally Unique Identifier), not by its path. A renamed or moved file keeps it.
@@ -184,7 +190,7 @@ A recording is named by its UUID (Universally Unique Identifier), not by its pat
 - The checksum is SHA-256 (Secure Hash Algorithm, 256 bits) of the audio data only. A header edit does not change it.
   The writer thread counts it as it writes, so nothing is read again at the close.
 - `GET /api/sprockets/asset?uuid=<uuid>` gives where the recording is now: `{uuid, files: [{path, audio_sha256,
-  read_only, derived_from}], searched}`. It reads the headers of the WAVE files in the BIN, the default folder, the recent folders and the
+  read_only, derived_from}], searched}`. It reads the headers of the WAVE and FLAC files in the BIN, the default folder, the recent folders and the
   Sprockets folder of each drive, eight folders deep. A file moved elsewhere is not found until the BIN goes there.
 - `&check=1` also reads the audio (seconds for a long file) and adds `check: {state, audio_sha256}`: `unchanged`,
   `changed`, `not sealed` (no checksum in the file: still recording, or cut short by a crash) or `unreadable`.
@@ -261,6 +267,7 @@ A change of audio is a new file beside the recording, read-only too, with a UUID
 ```sh
 curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "export", "first_sample": 48000, "end_sample": 96000, "gain_db": -3, "fade_in_samples": 480, "fade_out_samples": 480}'
 curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "repair"}'
+curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "flac"}'
 ```
 
 - `export` writes `<name> export.wav`: the part from `first_sample` up to `end_sample` (default: all), with the gain
@@ -268,6 +275,12 @@ curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "repai
   `clipped_samples` counts the samples that the gain made too loud; they are held at full scale.
 - `repair` writes `<name> repair.wav` from a take that was cut short: all the audio to the end of the file, with a
   correct header. It refuses a file that changed in the last 10 seconds: it can still be recording.
+- `flac` writes `<name>.flac`, a FLAC (Free Lossless Audio Codec) copy with every sample the same. FLAC has at most 8 channels: a
+  recording with more tracks becomes a set, `<name> tracks 1-8.flac` … Each file is decoded again and compared with the
+  recording before it is given. The UUID, the link to the source, the track names and the checksum are in its comments, with the
+  names of the iXML elements. The checksum is that of the decoded samples, so a copy with every track has the checksum of its
+  recording. The capture context comes along only with `"context": true`. No new file is made from a FLAC copy.
+  The answer is `{files: [ … ]}`, with the keys below for each file.
 - The answer is `{uuid, path, audio_sha256, read_only, not_read_only, clipped_samples, derived_from}`. It comes when the
   file is written (seconds for a long one).
 - The new file names its source by the UUID: `HISTORY` / `PARENT_UID` in the iXML chunk, with the recipe in `WARD_BECK` /
@@ -554,6 +567,10 @@ list `follow_mix`. The profile names the bucket CAPTURE (`7D 00 00 0E 01`); the 
 | `rust/src/timecode.rs` | Timecode labels and parsing, the UTC clock from MXL, the zone offset and the date |
 | `rust/src/dsp.rs` | The SCRATCH filter and the EQ trims |
 | `rust/src/broadcast_wave.rs` | The Broadcast WAVE header and the writer thread |
+| `rust/src/long_wave.rs` | The 64-bit sizes of a file above 4 GB (RF64) |
+| `rust/src/identity.rs` | The UUID and the checksum of a recording, and the reader of the headers |
+| `rust/src/derive.rs` | A new file made from a recording: export, repair, FLAC |
+| `rust/src/flac_copy.rs` | The FLAC copy |
 | `rust/src/engine.rs` | The audio thread: tracks, film, capture and cuts |
 | `rust/src/folders.rs` | Where the bin goes: default, recent and drive folders |
 | `rust/src/mix_follow.rs` | Follow mix and the sidecar file of each recording |
