@@ -14,7 +14,7 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
-use wbs_rackio::block_loop::{BlockWorker, Every};
+use wbs_rackio::block_loop::{self, BlockWorker, Every};
 use wbs_rackio::{Reader, RING_SECONDS};
 
 // ── the engine ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -467,15 +467,16 @@ fn log_follow(follow: Follow) {
 
 /// The audio loop: each 5 milliseconds it processes the samples that the clock has made.
 ///
-/// Why: one thread keeps the tracks, the film and the cuts in step with the MXL (Media eXchange Layer) clock. It has its
-/// own loop and not wbs_rackio `block_loop::run`: that gives the thread real-time priority, which this thread, with
-/// files to open in the pass, has never had.
+/// Why: one thread keeps the tracks, the film and the cuts in step with the MXL (Media eXchange Layer) clock. The loop
+/// is the shared one of wbs_rackio, at ordinary priority as always: this thread opens files in its pass.
 pub(super) fn worker(commands: Sender<Command>) {
-    let mut recorder = Recorder::new(commands);
-    loop {
+    let make = || {
+        let recorder = Recorder::new(commands);
+        // The clock makes the first samples before the first pass.
         std::thread::sleep(PASS_PERIOD);
-        recorder.pass();
-    }
+        recorder
+    };
+    block_loop::run_at_ordinary_priority(make, None);
 }
 
 /// Records `sample_count` samples of one armed track into `folder` through the real cutter and the real writer thread.
@@ -506,6 +507,11 @@ pub(super) fn record_take(folder: &std::path::Path, sample_count: usize) -> (Pat
     assert!(!row.open);
     (row.path.into(), row.identifier, audio)
 }
+
+/// The recorded blocks of a run.
+#[cfg(test)]
+#[path = "engine_recording_tests.rs"]
+mod recording_tests;
 
 /// Drives the steps of one pass with no thread, on a machine of its own, and reads the samples that come out.
 #[cfg(test)]

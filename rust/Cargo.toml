@@ -18,11 +18,14 @@ flac-codec = "1.3"
 symphonia-core = "0.5"
 symphonia-bundle-flac = "0.5"
 uuid = { version = "1", features = ["v7"] }
-wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b25a5814d7f07dda232033c7d066e7d1c7b86202" }
-wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b25a5814d7f07dda232033c7d066e7d1c7b86202" }
-wbs-values = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b25a5814d7f07dda232033c7d066e7d1c7b86202" }
-wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b25a5814d7f07dda232033c7d066e7d1c7b86202" }
-wbs-rackio = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b25a5814d7f07dda232033c7d066e7d1c7b86202" }
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+wbs-values = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+wbs-rackio = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+
+[dev-dependencies]
+wbs-pass-proof = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
 
 [build-dependencies]
-wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b25a5814d7f07dda232033c7d066e7d1c7b86202" }
+wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
