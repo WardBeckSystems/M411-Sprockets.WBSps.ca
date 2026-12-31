@@ -21,6 +21,8 @@
 //! - A FLAC (Free Lossless Audio Codec) copy has the same samples (flac_copy.rs). It can go to other people too, so it has
 //!   the capture context only when the request says `context: true`.
 //!
+//! The rules for metadata in files and beside them are in docs/METADATA-IN-FILES.md of the Audio Tap.
+//!
 //! Why a separate file: this work runs on the thread of the request, away from the audio thread and the writer thread.
 
 use super::broadcast_wave::{header_of, Closed, Origin, Told, WaveWriter};

@@ -186,3 +186,31 @@ fn a_request_that_is_not_clear_is_refused_and_makes_nothing() {
     assert!(ask(&folder.0, Uuid::nil(), json!({"make": "export"})).unwrap_err().contains("no such recording"));
     assert_eq!(count(), before);
 }
+
+/// The rows "SPROCKETS" of the table in docs/METADATA-IN-FILES.md of the Audio Tap: where each new file carries its metadata.
+#[test]
+fn each_new_file_has_its_metadata_in_these_places() {
+    let folder = Folder::new("places");
+    let (wave, identifier, _) = record_take(&folder.0, 480);
+    let chunks = |path: &Path| {
+        let (bytes, mut position, mut names) = (std::fs::read(path).unwrap(), 12, Vec::new());
+        while position < bytes.len() {
+            names.push(String::from_utf8(bytes[position..position + 4].to_vec()).unwrap());
+            let length = u32::from_le_bytes(bytes[position + 4..position + 8].try_into().unwrap()) as usize;
+            position += 8 + length + length % 2;
+        }
+        names
+    };
+    let export = ask(&folder.0, identifier, json!({"make": "export"})).unwrap();
+    for path in [&wave, Path::new(export["path"].as_str().unwrap())] {
+        assert_eq!(chunks(path), ["JUNK", "bext", "fmt ", "iXML", "data"], "{}", path.display());
+    }
+    let copy = ask(&folder.0, identifier, json!({"make": "flac"})).unwrap();
+    let path = Path::new(copy["files"][0]["path"].as_str().unwrap());
+    let bytes = std::fs::read(path).unwrap();
+    assert!(bytes.starts_with(b"fLaC"), "no ID3 tag stands before it");
+    let has = |text: &str| bytes.windows(text.len()).any(|window| window == text.as_bytes());
+    for name in ["AUDIO_SHA256=", "FILE_UID=", "PARENT_UID=", "PARENT_FILENAME=", "PARENT_AUDIO_SHA256=", "RECIPE=", "DATE=", "TIME_REFERENCE=", "TRACK_NAME="] {
+        assert!(has(name), "{name}");
+    }
+}

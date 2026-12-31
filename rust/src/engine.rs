@@ -536,6 +536,8 @@ mod pass_tests {
     /// in the file of the capture as 24-bit samples.
     #[test]
     fn one_block_goes_to_the_record_head_the_film_and_the_file() {
+        // The rings of a test are in a folder of its own (wbs_log::test_folder), not in one that two programs share.
+        std::env::remove_var("WBS_SHM_BASE");
         let home = engine();
         let source = Arc::new(MxlFlow::new(&home.shared_memory_base_folder(), &home.domain_id(), "sprockets-pass-input", "sprockets-pass-input", RATE, 1, 480_000, 256, "rack"));
         source.set_clock_locked(false);
