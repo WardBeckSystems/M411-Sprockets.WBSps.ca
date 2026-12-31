@@ -451,6 +451,9 @@ curl -s localhost:8467/api/sprockets/declaration -d '{"room": "Studio A", "opera
 - A disk without permission bits (an exFAT card, some network drives) cannot do this. The capture goes on. The row of the
   file has `"read_only": false`, and the TRANSPORT, `error` and the log say `finished but not read-only: …`.
 - Files from before this keep their permissions. The sidecars stay writable: they are descriptions, not audio.
+- A finished file goes into the asset catalogue of the Tap at its close, and the asset ledger gets `sealed` for it. The
+  writer does not wait for the catalogue. Without the catalogue the log says `… is not in the catalogue: …`, the file is
+  whole all the same, and `POST /api/catalogue/unregistered` registers it later.
 - A file is never recorded over another one. When the name is taken (two Taps that record to one network folder), the new
   file is `<name> (2).wav`.
 
@@ -765,7 +768,7 @@ list `follow_mix`. The profile names the bucket CAPTURE (`7D 00 00 0E 01`); the 
 | `rust/src/long_wave.rs` | The 64-bit sizes of a file above 4 GB (RF64) |
 | `rust/src/identity.rs` | The UUID and the checksum of a recording, and the reader of the headers |
 | `rust/src/derive.rs` | A new file made from a recording: export, repair, FLAC |
-| `rust/src/catalogue.rs` | Each new file goes into the asset catalogue, with its source |
+| `rust/src/catalogue.rs` | Each take at its close, and each new file with its source, goes into the asset catalogue |
 | `rust/src/flac_copy.rs` | The FLAC copy |
 | `rust/src/engine.rs` | The audio thread: tracks, film, capture and cuts |
 | `rust/src/folders.rs` | Where the bin goes: default, recent and drive folders |

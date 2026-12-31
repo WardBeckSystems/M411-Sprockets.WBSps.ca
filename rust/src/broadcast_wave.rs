@@ -313,6 +313,8 @@ fn close_recording(identifier: &Uuid, file: WaveWriter) -> std::io::Result<()> {
     wbs_log::information("sprockets", &format!("closed {} ({megabytes} MB)", path.display()));
     let trouble = tell_closed(identifier, &path, closed);
     keep_newest_trouble(&mut lock(state()).errors, trouble);
+    // After the sidecar has the checksum: the catalogue keeps the take as sealed.
+    crate::catalogue::register_take(&path);
     Ok(())
 }
 
@@ -495,6 +497,32 @@ mod tests {
         assert_eq!(sidecar["file"], json!("take (2).wav"));
         assert!(sidecar["asset"]["audio_sha256"].is_string());
         assert!(lock(state()).files.iter().any(|row| row.identifier == identifier && row.path == second.to_string_lossy()));
+    }
+
+    /// The catalogue of the Tap is told of a take when the writer closed it, with the checksum in the file
+    /// (WardBeckSystems/WBSps.ca-Site-building-tools#154).
+    #[test]
+    fn a_closed_take_goes_to_the_catalogue() {
+        use super::super::{catalogue, identity};
+        wbs_plugin::register(&catalogue::tests::Catalogue);
+        let folder = identity::tests::Folder::new("told");
+        let (take, identifier) = (folder.0.join("told take.wav"), identity::new_identifier(0));
+        let header = broadcast_wave_header(&["ONE".into()], 0, "2026-12-31", "00:00:00.00", "100", &identifier);
+        let (commands, received) = std::sync::mpsc::channel();
+        let sidecar = json!({"file": "told take.wav", "asset": {"uuid": identifier.to_string()}});
+        for command in [Command::Open { id: 1, identifier, path: take.clone(), header, sidecar }, Command::Data { id: 1, bytes: vec![1, 2, 3] }, Command::Close { id: 1 }] {
+            commands.send(command).unwrap();
+        }
+        drop(commands);
+        writer(received);
+        // The writer does not wait for the catalogue.
+        let is_told = || catalogue::tests::PATHS.lock().unwrap().iter().any(|path| *path == take.to_string_lossy());
+        let started = std::time::Instant::now();
+        while !is_told() && started.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(is_told(), "the catalogue was not told of {}", take.display());
+        assert!(identity::read_identity(&take).unwrap().stored_checksum.is_some(), "the take was sealed before");
     }
 
     /// Why: a disk without permissions must not stop a recording, and must not be silent.
