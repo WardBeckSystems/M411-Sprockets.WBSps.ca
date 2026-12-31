@@ -218,6 +218,16 @@ fn a_low_replay_disk_raises_an_alarm() {
     assert_eq!(take.alarms, ["replay disk low"]);
 }
 
+/// The replay's own thread checks its disk at each later reading: no alarm while the time is unknown, one when it is low.
+/// A part of `the_key_arms_the_audio_on_the_boundary`, which holds the take that this reads.
+fn the_replay_disk_is_checked_at_each_later_reading(recorder: &StandIn, start: u64) {
+    assert!(step_replay(recorder, start, false));
+    assert_eq!(status()["alarms"], json!([]));
+    recorder.replay_disk_left_minutes.set(2.0);
+    assert!(step_replay(recorder, start, false));
+    assert_eq!(status()["alarms"], json!(["replay disk low"]));
+}
+
 /// The key against the machine's own state: the audio is armed on the boundary, rolls and stops on the exact sample.
 #[test]
 fn the_key_arms_the_audio_on_the_boundary() {
@@ -288,12 +298,7 @@ fn the_key_arms_the_audio_on_the_boundary() {
     assert_eq!(status()["replay_cameras"], json!(["CAM 1"]));
     lock(take()).as_mut().unwrap().start_at = Instant::now();
     assert!(step(&recorder, false));
-    // The replay's own thread checks its disk at each later reading.
-    assert!(step_replay(&recorder, start, false));
-    assert_eq!(status()["alarms"], json!([]));
-    recorder.replay_disk_left_minutes.set(2.0);
-    assert!(step_replay(&recorder, start, false));
-    assert_eq!(status()["alarms"], json!(["replay disk low"]));
+    the_replay_disk_is_checked_at_each_later_reading(&recorder, start);
     *recorder.cameras.borrow_mut() = Some(vec![Camera { recording: false, ..camera }]);
     assert!(step(&Meanwhile(&recorder, start), true));
     let alarms = copy().unwrap().alarms;
