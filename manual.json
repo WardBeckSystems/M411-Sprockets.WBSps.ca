@@ -1,0 +1,189 @@
+{
+  "modules": [
+    {
+      "model": "M411",
+      "name": "Transcription Preamplifier",
+      "purpose": "Each of these M411 modules is one track of the recorder. It selects what the track records and sets its level. Use it to arm the tracks before a recording.",
+      "works": "A track takes one channel of a flow, or the mono sum of all its channels. GAIN and SCRATCH change the sound before the record head, so the file has it with these settings. The file is Broadcast WAVE, 24 bit and 48 kHz, with all armed tracks in it. The module arms a track; ENABLE CAPTURE on the transport starts the recording.",
+      "controls": [
+        {"name": "Top screw", "does": "Opens the list of inputs: the outputs of the router first, then all other flows. After a flow you pick SUM or one channel.", "match": [".lb-screw-in"]},
+        {"name": "Channel meters", "where": "Only with a flow on the track", "does": "Show the level of each channel of the flow. A click records that channel; a second click records the sum.", "match": [".lb-band-in"]},
+        {"name": "File screen", "does": "Shows the start time of the file that the track goes into, ARMED, or dashes when the track is not armed.", "match": [".lb-screen"]},
+        {"name": "REC", "does": "Lights red while the track is written to the file.", "match": ["recording"]},
+        {"name": "ARM", "does": "Puts the track in the next recording. The red lamp lights. A change during a recording starts a new file.", "match": ["arm"]},
+        {"name": "GAIN", "does": "Sets the level from −20 to +20 dB in steps of 0.5 dB. It starts at 0 dB.", "match": ["gain_db"]},
+        {"name": "SCRATCH", "does": "Takes away the noise of old discs with a low-pass filter at 5 kHz. The amber lamp lights while it is in.", "match": ["scratch"]},
+        {"name": "VU meter", "does": "Shows the level of the track. 0 VU is −18 dBFS.", "match": [".lb-vu", ".ir-vu-lamp"]},
+        {"name": "Tape", "does": "Takes a name, a colour or a drawing for the track.", "match": [".lb-tape"]},
+        {"name": "Bottom screw", "does": "Shows the flow and the channel where the track goes out.", "match": [".lb-screw-out"]}
+      ],
+      "tasks": [
+        {
+          "title": "set up a track",
+          "steps": [
+            "Push the top screw and pick a flow.",
+            "Pick one channel, or SUM.",
+            "Turn GAIN until the VU meter moves around 0 VU.",
+            "Push ARM until its lamp lights.",
+            "Click the tape and write the name of the source."
+          ],
+          "result": "The screen shows ARMED and the track is ready for ENABLE CAPTURE."
+        },
+        {
+          "title": "copy an old disc",
+          "steps": [
+            "Pick the flow of the turntable at the top screw.",
+            "Push ARM.",
+            "Play a loud part and set GAIN.",
+            "Listen with SCRATCH in and with SCRATCH out.",
+            "Start the recording on the transport."
+          ],
+          "result": "The file has the disc with the filter that you selected."
+        }
+      ],
+      "faults": [
+        {"sign": "REC stays dark during a recording.", "cause": "The track is not armed.", "remedy": "Push ARM. The recorder starts a new file with this track in it."},
+        {"sign": "The VU meter does not move.", "cause": "The track has no input, or its flow is silent.", "remedy": "Push the top screw and look which flow is lit."},
+        {"sign": "The recording has no high tones.", "cause": "SCRATCH was in.", "remedy": "Push SCRATCH out before you record music."},
+        {"sign": "The file screen shows NO TAP.", "cause": "The Audio Tap does not run on this computer.", "remedy": "Start the Ward-Beck Audio Tap."}
+      ]
+    },
+    {
+      "model": "M411",
+      "name": "SPROCKETS Film",
+      "purpose": "This M411 is the film machine of the recorder. It records all tracks on a moving film and plays them back a short time later. Use it to delay sound so that it fits a picture.",
+      "works": "The RECORD head writes the tracks on the film, and the PLAY head reads them further on. The distance between the heads is the delay. The PLAY head gives a flow with all tracks. The width of the film follows the number of tracks: 16 mm for one track, 35 mm for up to 6, 70 mm for up to 24, and wider for up to 64. The film moves also when nothing is recorded to a file.",
+      "controls": [
+        {"name": "Top screw", "does": "Opens the list of inputs. One flow for all sets track 1 to channel 1, track 2 to channel 2, and so on.", "match": [".lb-screw-in"]},
+        {"name": "Transport", "does": "Shows the reels, the sprockets and the drum with its heads. It has no keys.", "match": [".film-transport", ".film-face"]},
+        {"name": "RECORD head", "does": "Lights for each track that has sound.", "match": [".film-fhead-record", ".film-face"]},
+        {"name": "PLAY head", "does": "Sets the delay. Drag it along the film, or turn the mouse wheel over it for one perforation. A double-click sets it to 0.", "match": ["[data-film-play]", ".film-front"]},
+        {"name": "MAGNETIC TAPE VIEWER", "does": "Shows the strength of the recording on each track. Bars that stand close together mean a strong signal.", "match": [".film-viewer", ".film-front"]},
+        {"name": "OFFSET", "does": "Shows the distance between the heads in frames and perforations.", "match": ["the sprocket-to-head offset"]},
+        {"name": "MS", "does": "Shows the same distance in milliseconds.", "match": ["the offset in milliseconds"]},
+        {"name": "FOOTAGE", "does": "Counts the film that ran, in feet and frames.", "match": ["footage run"]},
+        {"name": "TRACKS − and +", "does": "Set the number of tracks from 1 to 64. It starts at 8.", "match": ["[data-film-tracks]"]},
+        {"name": "Bottom screw", "does": "Shows the flow of the PLAY head.", "match": [".lb-screw-out"]}
+      ],
+      "tasks": [
+        {
+          "title": "delay a programme to fit a picture",
+          "steps": [
+            "Push the top screw and pick the flow of the programme.",
+            "Watch the picture together with the flow of the PLAY head.",
+            "Drag the PLAY head to the right when the sound is too early.",
+            "Turn the mouse wheel over the head for the last step.",
+            "Write down the value of MS."
+          ],
+          "result": "The sound fits the picture, and MS shows the delay."
+        },
+        {
+          "title": "record a wide flow",
+          "steps": [
+            "Push the top screw and pick a flow with many channels.",
+            "Look at TRACKS; it takes the number of channels.",
+            "Go to MAG WRITER and push ARM on the tracks that you need."
+          ],
+          "result": "Each channel has its own track on the film."
+        }
+      ],
+      "faults": [
+        {"sign": "PLAY has no sound, but RECORD has.", "cause": "The sound is still on its way between the heads.", "remedy": "Wait for the time that MS shows."},
+        {"sign": "You cannot drag the PLAY head.", "cause": "The Audio Tap does not run, so the film is only a picture.", "remedy": "Start the Ward-Beck Audio Tap."},
+        {"sign": "The heads show only some tracks.", "cause": "The other tracks have no input.", "remedy": "Push the top screw and pick one flow for all, or set each M411."}
+      ]
+    },
+    {
+      "model": "M411",
+      "name": "SPROCKETS Transport",
+      "purpose": "This M411 starts and stops the recording. It shows the timecode, sets where the files go and warns you when something stops. Use it for each recording to disk.",
+      "works": "The timecode is the time of day in UTC (Coordinated Universal Time), from the clock of the computer. ENABLE CAPTURE writes all armed tracks into one file. The recorder cuts the file on each 10-minute mark and continues it for one second more, so that two files overlap. A finished file is read-only. A/V REC starts the sound and the video recorder of OBS Studio on the same frame.",
+      "controls": [
+        {"name": "Timecode screen", "does": "Shows the time of day as timecode, at the rate that you selected.", "match": [".lb-tc"]},
+        {"name": "LOCK", "does": "Lights green while NTP (Network Time Protocol) keeps the clock right.", "match": ["LOCK"]},
+        {"name": "24, 25, 29.97, 30 and 100", "does": "Select the frames each second of the timecode. 100 is lit at the start.", "match": ["[data-ir-key=fps]"]},
+        {"name": "IN", "does": "Marks the start of the recording at this moment. A second push clears it. You can also type the time in the field.", "match": ["[data-ir-key=in], [data-lb-tcin=in]"]},
+        {"name": "OUT", "does": "Marks the stop of the recording in the same way.", "match": ["[data-ir-key=out], [data-lb-tcin=out]"]},
+        {"name": "BIN", "does": "Selects the folder for the files. OTHER FOLDER lets you type a path. The recorder makes a folder for each day in it.", "match": ["BIN"]},
+        {"name": "ENABLE CAPTURE", "does": "Starts and stops the recording. The amber lamp lights while it waits for IN, and the red lamp while it records.", "match": ["capture"]},
+        {"name": "A/V REC", "does": "Starts and stops the sound and the video together. The red lamp lights while both record. The amber lamp is an alarm.", "match": ["A/V REC"]},
+        {"name": "NEXT CUT", "does": "Counts down to the next file. Two marks light at 8 s and at 1 s. Below it stand the hours that fit on the disk.", "match": [".lb-cut"]},
+        {"name": "File list", "does": "Shows the alarms first and then the four newest files.", "match": [".lb-files"]},
+        {"name": "Bottom screw", "does": "Shows where the files and the tracks go.", "match": [".lb-screw-out"]}
+      ],
+      "tasks": [
+        {
+          "title": "record now",
+          "steps": [
+            "Push ARM on each track that you need, on MAG WRITER.",
+            "Look at LOCK.",
+            "Pick the folder at BIN.",
+            "Push ENABLE CAPTURE.",
+            "Confirm the folder with RECORD HERE when the card RECORD TO opens.",
+            "Push ENABLE CAPTURE again to stop."
+          ],
+          "result": "The new file stands at the top of the list, and it is read-only."
+        },
+        {
+          "title": "record a programme between two times",
+          "steps": [
+            "Type the start in the field beside IN.",
+            "Type the end in the field beside OUT.",
+            "Push ENABLE CAPTURE.",
+            "Leave the module open and look at the amber lamp."
+          ],
+          "result": "The recording starts at IN and stops at OUT by itself."
+        },
+        {
+          "title": "record sound and picture together",
+          "steps": [
+            "Start OBS Studio and set its recording to MKV or Hybrid MP4.",
+            "Connect it at the X757 RECORD DESTINATION.",
+            "Push A/V REC.",
+            "Look at the red lamp and the amber lamp.",
+            "Push A/V REC again to stop."
+          ],
+          "result": "A small file beside the sound file has the timecode of both recordings."
+        }
+      ],
+      "faults": [
+        {"sign": "ENABLE CAPTURE is lit, but nothing is recorded.", "cause": "The recorder waits for IN, or no track is armed.", "remedy": "Clear IN with a push, and push ARM on a track."},
+        {"sign": "LOCK is dark.", "cause": "The clock of the computer has no time server.", "remedy": "Look at the M123 NTP Changeover. The timecode can be wrong until LOCK lights."},
+        {"sign": "The amber lamp at A/V REC lights.", "cause": "A recorder stopped, a disk is almost full, or the timecodes differ.", "remedy": "Read the first line of the file list; it names the reason."},
+        {"sign": "The list says that it needs the Ward-Beck Audio Tap.", "cause": "The Audio Tap does not run on this computer.", "remedy": "Start the Ward-Beck Audio Tap."}
+      ],
+      "notes": [
+        "The file name is the local date and time of the start.",
+        "The timecode inside the file always counts from midnight UTC, at any rate."
+      ]
+    },
+    {
+      "model": "M411",
+      "name": "SPROCKETS Heads",
+      "purpose": "This M411 has the meters of the film machine: what goes onto the film and what comes off it. Use it to see at one look that all tracks record and play.",
+      "works": "The upper row shows each track at the RECORD head, after GAIN and SCRATCH. The lower row shows the same tracks at the PLAY head, later by the distance between the heads. The number of bars follows the number of tracks.",
+      "controls": [
+        {"name": "RECORD", "does": "Shows the level of each track that goes onto the film.", "match": ["[data-lb-heads=rec]"]},
+        {"name": "PLAY", "does": "Shows the level of each track that comes off the film.", "match": ["[data-lb-heads=play]"]},
+        {"name": "Bottom screw", "does": "Shows the name of the flow that carries the PLAY head.", "match": [".lb-screw-out"]}
+      ],
+      "tasks": [
+        {
+          "title": "check the machine before a recording",
+          "steps": [
+            "Send sound to all tracks.",
+            "Look at the bars of RECORD.",
+            "Look at the bars of PLAY a moment later.",
+            "Push the bottom screw and read the name of the flow."
+          ],
+          "result": "Both rows show the same tracks, and you know which flow to listen to."
+        }
+      ],
+      "faults": [
+        {"sign": "A bar of RECORD stays dark.", "cause": "That track has no input, or its source is silent.", "remedy": "Go to the M411 of the track and push its top screw."},
+        {"sign": "RECORD moves but PLAY does not.", "cause": "The sound did not reach the PLAY head yet.", "remedy": "Wait for the time that MS shows on the film machine."},
+        {"sign": "The face is dark and nothing moves.", "cause": "The Audio Tap does not run on this computer.", "remedy": "Start the Ward-Beck Audio Tap."}
+      ]
+    }
+  ]
+}

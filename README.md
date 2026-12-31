@@ -95,6 +95,227 @@ Sprockets.WBSps.ca holds SPROCKETS, the recorder and player of the Ward-Beck XTM
 
 Purpose on a job: record up to 64 tracks by the clock, and read them back a set number of film frames later.
 
+## Manual
+
+<!-- made:manual -->
+The same manual is in the console: put the pointer on the module and press **?**.
+
+- M411 Transcription Preamplifier
+- M411 SPROCKETS Film
+- M411 SPROCKETS Transport
+- M411 SPROCKETS Heads
+
+### M411 Transcription Preamplifier
+
+#### What it is for
+
+Each of these M411 modules is one track of the recorder. It selects what the track records and sets its level. Use it to arm the tracks before a recording.
+
+#### How it works
+
+A track takes one channel of a flow, or the mono sum of all its channels. GAIN and SCRATCH change the sound before the record head, so the file has it with these settings. The file is Broadcast WAVE, 24 bit and 48 kHz, with all armed tracks in it. The module arms a track; ENABLE CAPTURE on the transport starts the recording.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Top screw** | Opens the list of inputs: the outputs of the router first, then all other flows. After a flow you pick SUM or one channel. |
+| 2 | **Channel meters** | Only with a flow on the track. Show the level of each channel of the flow. A click records that channel; a second click records the sum. |
+| 3 | **File screen** | Shows the start time of the file that the track goes into, ARMED, or dashes when the track is not armed. |
+| 4 | **REC** | Lights red while the track is written to the file. |
+| 5 | **ARM** | Puts the track in the next recording. The red lamp lights. A change during a recording starts a new file. |
+| 6 | **GAIN** | Sets the level from −20 to +20 dB in steps of 0.5 dB. It starts at 0 dB. |
+| 7 | **SCRATCH** | Takes away the noise of old discs with a low-pass filter at 5 kHz. The amber lamp lights while it is in. |
+| 8 | **VU meter** | Shows the level of the track. 0 VU is −18 dBFS. |
+| 9 | **Tape** | Takes a name, a colour or a drawing for the track. |
+| 10 | **Bottom screw** | Shows the flow and the channel where the track goes out. |
+
+#### How to set up a track
+
+1. Push the top screw and pick a flow.
+2. Pick one channel, or SUM.
+3. Turn GAIN until the VU meter moves around 0 VU.
+4. Push ARM until its lamp lights.
+5. Click the tape and write the name of the source.
+
+**Result:** The screen shows ARMED and the track is ready for ENABLE CAPTURE.
+
+#### How to copy an old disc
+
+1. Pick the flow of the turntable at the top screw.
+2. Push ARM.
+3. Play a loud part and set GAIN.
+4. Listen with SCRATCH in and with SCRATCH out.
+5. Start the recording on the transport.
+
+**Result:** The file has the disc with the filter that you selected.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| REC stays dark during a recording. | The track is not armed. | Push ARM. The recorder starts a new file with this track in it. |
+| The VU meter does not move. | The track has no input, or its flow is silent. | Push the top screw and look which flow is lit. |
+| The recording has no high tones. | SCRATCH was in. | Push SCRATCH out before you record music. |
+| The file screen shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+### M411 SPROCKETS Film
+
+#### What it is for
+
+This M411 is the film machine of the recorder. It records all tracks on a moving film and plays them back a short time later. Use it to delay sound so that it fits a picture.
+
+#### How it works
+
+The RECORD head writes the tracks on the film, and the PLAY head reads them further on. The distance between the heads is the delay. The PLAY head gives a flow with all tracks. The width of the film follows the number of tracks: 16 mm for one track, 35 mm for up to 6, 70 mm for up to 24, and wider for up to 64. The film moves also when nothing is recorded to a file.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Top screw** | Opens the list of inputs. One flow for all sets track 1 to channel 1, track 2 to channel 2, and so on. |
+| 2 | **Transport** | Shows the reels, the sprockets and the drum with its heads. It has no keys. |
+| 3 | **RECORD head** | Lights for each track that has sound. |
+| 4 | **PLAY head** | Sets the delay. Drag it along the film, or turn the mouse wheel over it for one perforation. A double-click sets it to 0. |
+| 5 | **MAGNETIC TAPE VIEWER** | Shows the strength of the recording on each track. Bars that stand close together mean a strong signal. |
+| 6 | **OFFSET** | Shows the distance between the heads in frames and perforations. |
+| 7 | **MS** | Shows the same distance in milliseconds. |
+| 8 | **FOOTAGE** | Counts the film that ran, in feet and frames. |
+| 9 | **TRACKS − and +** | Set the number of tracks from 1 to 64. It starts at 8. |
+| 10 | **Bottom screw** | Shows the flow of the PLAY head. |
+
+#### How to delay a programme to fit a picture
+
+1. Push the top screw and pick the flow of the programme.
+2. Watch the picture together with the flow of the PLAY head.
+3. Drag the PLAY head to the right when the sound is too early.
+4. Turn the mouse wheel over the head for the last step.
+5. Write down the value of MS.
+
+**Result:** The sound fits the picture, and MS shows the delay.
+
+#### How to record a wide flow
+
+1. Push the top screw and pick a flow with many channels.
+2. Look at TRACKS; it takes the number of channels.
+3. Go to MAG WRITER and push ARM on the tracks that you need.
+
+**Result:** Each channel has its own track on the film.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| PLAY has no sound, but RECORD has. | The sound is still on its way between the heads. | Wait for the time that MS shows. |
+| You cannot drag the PLAY head. | The Audio Tap does not run, so the film is only a picture. | Start the Ward-Beck Audio Tap. |
+| The heads show only some tracks. | The other tracks have no input. | Push the top screw and pick one flow for all, or set each M411. |
+
+### M411 SPROCKETS Transport
+
+#### What it is for
+
+This M411 starts and stops the recording. It shows the timecode, sets where the files go and warns you when something stops. Use it for each recording to disk.
+
+#### How it works
+
+The timecode is the time of day in UTC (Coordinated Universal Time), from the clock of the computer. ENABLE CAPTURE writes all armed tracks into one file. The recorder cuts the file on each 10-minute mark and continues it for one second more, so that two files overlap. A finished file is read-only. A/V REC starts the sound and the video recorder of OBS Studio on the same frame.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Timecode screen** | Shows the time of day as timecode, at the rate that you selected. |
+| 2 | **LOCK** | Lights green while NTP (Network Time Protocol) keeps the clock right. |
+| 3 | **24, 25, 29.97, 30 and 100** | Select the frames each second of the timecode. 100 is lit at the start. |
+| 4 | **IN** | Marks the start of the recording at this moment. A second push clears it. You can also type the time in the field. |
+| 5 | **OUT** | Marks the stop of the recording in the same way. |
+| 6 | **BIN** | Selects the folder for the files. OTHER FOLDER lets you type a path. The recorder makes a folder for each day in it. |
+| 7 | **ENABLE CAPTURE** | Starts and stops the recording. The amber lamp lights while it waits for IN, and the red lamp while it records. |
+| 8 | **A/V REC** | Starts and stops the sound and the video together. The red lamp lights while both record. The amber lamp is an alarm. |
+| 9 | **NEXT CUT** | Counts down to the next file. Two marks light at 8 s and at 1 s. Below it stand the hours that fit on the disk. |
+| 10 | **File list** | Shows the alarms first and then the four newest files. |
+| 11 | **Bottom screw** | Shows where the files and the tracks go. |
+
+#### How to record now
+
+1. Push ARM on each track that you need, on MAG WRITER.
+2. Look at LOCK.
+3. Pick the folder at BIN.
+4. Push ENABLE CAPTURE.
+5. Confirm the folder with RECORD HERE when the card RECORD TO opens.
+6. Push ENABLE CAPTURE again to stop.
+
+**Result:** The new file stands at the top of the list, and it is read-only.
+
+#### How to record a programme between two times
+
+1. Type the start in the field beside IN.
+2. Type the end in the field beside OUT.
+3. Push ENABLE CAPTURE.
+4. Leave the module open and look at the amber lamp.
+
+**Result:** The recording starts at IN and stops at OUT by itself.
+
+#### How to record sound and picture together
+
+1. Start OBS Studio and set its recording to MKV or Hybrid MP4.
+2. Connect it at the X757 RECORD DESTINATION.
+3. Push A/V REC.
+4. Look at the red lamp and the amber lamp.
+5. Push A/V REC again to stop.
+
+**Result:** A small file beside the sound file has the timecode of both recordings.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| ENABLE CAPTURE is lit, but nothing is recorded. | The recorder waits for IN, or no track is armed. | Clear IN with a push, and push ARM on a track. |
+| LOCK is dark. | The clock of the computer has no time server. | Look at the M123 NTP Changeover. The timecode can be wrong until LOCK lights. |
+| The amber lamp at A/V REC lights. | A recorder stopped, a disk is almost full, or the timecodes differ. | Read the first line of the file list; it names the reason. |
+| The list says that it needs the Ward-Beck Audio Tap. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+#### Good to know
+
+- The file name is the local date and time of the start.
+- The timecode inside the file always counts from midnight UTC, at any rate.
+
+### M411 SPROCKETS Heads
+
+#### What it is for
+
+This M411 has the meters of the film machine: what goes onto the film and what comes off it. Use it to see at one look that all tracks record and play.
+
+#### How it works
+
+The upper row shows each track at the RECORD head, after GAIN and SCRATCH. The lower row shows the same tracks at the PLAY head, later by the distance between the heads. The number of bars follows the number of tracks.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **RECORD** | Shows the level of each track that goes onto the film. |
+| 2 | **PLAY** | Shows the level of each track that comes off the film. |
+| 3 | **Bottom screw** | Shows the name of the flow that carries the PLAY head. |
+
+#### How to check the machine before a recording
+
+1. Send sound to all tracks.
+2. Look at the bars of RECORD.
+3. Look at the bars of PLAY a moment later.
+4. Push the bottom screw and read the name of the flow.
+
+**Result:** Both rows show the same tracks, and you know which flow to listen to.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| A bar of RECORD stays dark. | That track has no input, or its source is silent. | Go to the M411 of the track and push its top screw. |
+| RECORD moves but PLAY does not. | The sound did not reach the PLAY head yet. | Wait for the time that MS shows on the film machine. |
+| The face is dark and nothing moves. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+<!-- /made:manual -->
+
 ## Front
 
 <!-- made:front -->
