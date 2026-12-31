@@ -1069,6 +1069,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wbs-pass-proof"
+version = "26.12.22"
+source = "git+https://github.com/WardBeckSystems/Ward-Beck-Module-Core?rev=b25a5814d7f07dda232033c7d066e7d1c7b86202#b25a5814d7f07dda232033c7d066e7d1c7b86202"
+dependencies = [
+ "libc",
+ "serde_json",
+ "wbs-mxl",
+]
+
+[[package]]
 name = "wbs-plugin"
 version = "26.12.22"
 source = "git+https://github.com/WardBeckSystems/Ward-Beck-Module-Core?rev=b25a5814d7f07dda232033c7d066e7d1c7b86202#b25a5814d7f07dda232033c7d066e7d1c7b86202"
@@ -1108,6 +1118,7 @@ dependencies = [
  "uuid",
  "wbs-log",
  "wbs-mxl",
+ "wbs-pass-proof",
  "wbs-plugin",
  "wbs-plugin-build",
  "wbs-rackio",

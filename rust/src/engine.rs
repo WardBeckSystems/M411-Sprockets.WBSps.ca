@@ -504,6 +504,11 @@ pub(super) fn record_take(folder: &std::path::Path, sample_count: usize) -> (Pat
     (row.path.into(), row.identifier, audio)
 }
 
+/// The recorded blocks of a run.
+#[cfg(test)]
+#[path = "engine_recording_tests.rs"]
+mod recording_tests;
+
 /// Drives the steps of one pass with no thread, on a machine of its own, and reads the samples that come out.
 #[cfg(test)]
 mod pass_tests {
