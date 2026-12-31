@@ -84,7 +84,7 @@ pub const CHUNK: u64 = 600 * RATE_SAMPLES;
 pub const OVERLAP: u64 = RATE_SAMPLES;
 /// One day, in samples.
 const DAY: u64 = 86400 * RATE_SAMPLES;
-/// The most that a reader catches up in one pass (its ring holds `wbs_rackio::RING_S` seconds).
+/// The most that a reader catches up in one pass (its ring holds `wbs_rackio::RING_SECONDS` seconds).
 const MOST_CATCH_UP: usize = RATE as usize * 2;
 /// The timecode rates. 100 is the default (user, 2026-12-06: "a TC for UTC for the speed this runs at. Default 100").
 pub const FRAME_RATES: [&str; 5] = ["24", "25", "29.97", "30", "100"];
@@ -303,13 +303,13 @@ impl Sprockets {
                 self.mode = Mode::Roll;
                 self.start_at = None;
                 self.rolled_at = Some(sample_time);
-                wbs_log::info("sprockets", &format!("IN {}", timecode_label(samples_of_day, &self.frame_rate)));
+                wbs_log::information("sprockets", &format!("IN {}", timecode_label(samples_of_day, &self.frame_rate)));
             }
         }
         if self.mode == Mode::Roll && (self.stop_at.is_some_and(|stop| sample_time >= stop) || Some(samples_of_day) == self.timecode_out) {
             self.mode = Mode::Off;
             self.stop_at = None;
-            wbs_log::info("sprockets", &format!("OUT {}", timecode_label(samples_of_day, &self.frame_rate)));
+            wbs_log::information("sprockets", &format!("OUT {}", timecode_label(samples_of_day, &self.frame_rate)));
         }
     }
     /// Gives the indexes of the armed tracks.
@@ -426,7 +426,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
             track.flow = value;
             track.label.clear();
         }
-        if let Some(value) = track_changes.get("ch") { track.channel = number(value, 0.0, wbs_rackio::MAX_CHANNELS as f64, "ch")? as usize; }
+        if let Some(value) = track_changes.get("ch") { track.channel = number(value, 0.0, wbs_rackio::MAXIMUM_CHANNELS as f64, "ch")? as usize; }
         if let Some(value) = track_changes.get("gain_db") { track.gain_decibels = (number(value, -20.0, 20.0, "gain_db")? * 2.0).round() / 2.0; }
         for (key, slot) in [("lo_db", 0), ("hi_db", 1), ("gap_db", 2)] {
             if let Some(value) = track_changes.get(key) {
@@ -494,7 +494,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
         // switched on: the masters and their sources take the tracks now, over what was picked
         if sprockets.follow_mix {
             let set = mix_follow::follow_mix(&mut sprockets);
-            wbs_log::info("sprockets", &format!("FOLLOW MIX: {set} tracks"));
+            wbs_log::information("sprockets", &format!("FOLLOW MIX: {set} tracks"));
         }
     }
     if let Some(value) = changes.get("capture") {
@@ -502,13 +502,13 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
         // a capture with FOLLOW MIX on and no track picked by hand records the mix
         if on && sprockets.follow_mix && mix_follow::tracks_are_blank(&sprockets) {
             let set = mix_follow::follow_mix(&mut sprockets);
-            wbs_log::info("sprockets", &format!("FOLLOW MIX: {set} tracks"));
+            wbs_log::information("sprockets", &format!("FOLLOW MIX: {set} tracks"));
         }
         // ENABLE CAPTURE takes the machine back from a boundary that the A/V record key set.
         (sprockets.start_at, sprockets.stop_at, sprockets.rolled_at) = (None, None, None);
         sprockets.mode = match (on, sprockets.timecode_in) { (false, _) => Mode::Off, (true, Some(_)) => Mode::Wait, (true, None) => Mode::Roll };
         sprockets.errors.clear();
-        wbs_log::info("sprockets", if on { "ENABLE CAPTURE" } else { "capture off" });
+        wbs_log::information("sprockets", if on { "ENABLE CAPTURE" } else { "capture off" });
     }
     drop(sprockets);
     // Last, and without the lock: the A/V record key asks the video recorder.

@@ -88,7 +88,7 @@ pub(super) fn next_frame_boundary(samples: u64, frame_rate: &str) -> u64 {
 /// Why: each flow is indexed by this clock, so the recorded timecode and the heads of the flows count the same
 /// seconds (user, 2026-12-06: "MXL should go towards this").
 pub(super) fn wall() -> u64 {
-    let nanoseconds = wbs_mxl::current_tai_ns() as u128 - (wbs_mxl::TAI_OFFSET_SEC * 1e9) as u128;
+    let nanoseconds = wbs_mxl::current_tai_nanoseconds() as u128 - (wbs_mxl::TAI_OFFSET_SECONDS * 1e9) as u128;
     (nanoseconds * RATE_SAMPLES as u128 / 1_000_000_000) as u64
 }
 

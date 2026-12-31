@@ -496,7 +496,7 @@ pub(super) fn press_record(recorder: &dyn Recorder) -> Result<u64, String> {
     sprockets.rolled_at = None;
     sprockets.mode = Mode::Wait;
     let start = new.start();
-    wbs_log::info("sprockets", &format!("A/V REC at {}", new.label(Some(start))));
+    wbs_log::information("sprockets", &format!("A/V REC at {}", new.label(Some(start))));
     *running = Some(new);
     Ok(start)
 }
@@ -515,7 +515,7 @@ pub(super) fn press_stop() {
     }
     let stop = take.press_stop(sprockets.now, Instant::now());
     sprockets.stop_at = Some(stop);
-    wbs_log::info("sprockets", &format!("A/V STOP at {}", take.label(Some(stop))));
+    wbs_log::information("sprockets", &format!("A/V STOP at {}", take.label(Some(stop))));
 }
 
 /// Gives a copy of the take that is running.

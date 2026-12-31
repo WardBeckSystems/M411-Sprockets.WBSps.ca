@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
 use wbs_rackio::block_loop::{BlockWorker, Every};
-use wbs_rackio::{Reader, RING_S};
+use wbs_rackio::{Reader, RING_SECONDS};
 
 // ── the engine ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -36,12 +36,12 @@ impl In {
     fn take(&mut self, sample_count: usize, channel: usize, peaks: &mut Vec<f64>) -> Vec<f64> {
         let mut out = vec![0.0; sample_count];
         let Some(reader) = &self.reader else { peaks.clear(); return out };
-        peaks.resize(reader.channels().min(wbs_rackio::MAX_CHANNELS), 0.0);
+        peaks.resize(reader.channels().min(wbs_rackio::MAXIMUM_CHANNELS), 0.0);
         let Some(head) = reader.head() else {
             self.reader = None;
             return out;
         };
-        let ring_length = reader.len().max(1);
+        let ring_length = reader.ring_length().max(1);
         let mut available = (head + ring_length - self.cursor) % ring_length;
         if available > MOST_CATCH_UP {
             self.cursor = (head + ring_length - MOST_CATCH_UP) % ring_length;
@@ -128,7 +128,7 @@ fn close_file(sprockets: &mut Sprockets, commands: &Sender<Command>, recording: 
 /// Makes and registers an MXL (Media eXchange Layer) output flow of `channel_count` channels.
 fn output_flow(flow_id: &str, label: &str, channel_count: usize) -> Arc<MxlFlow> {
     let mxl_engine = engine();
-    let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), flow_id, label, RATE, channel_count, RATE as usize * RING_S, 256, "rack"));
+    let flow = Arc::new(MxlFlow::new(&mxl_engine.shared_memory_base_folder(), &mxl_engine.domain_id(), flow_id, label, RATE, channel_count, RATE as usize * RING_SECONDS, 256, "rack"));
     wbs_mxl::register_flow(flow.clone());
     flow
 }
@@ -241,7 +241,7 @@ impl FilmHeads {
             self.channels = want;
             self.film = vec![vec![0.0; self.loop_length]; self.channels];
             self.out = play_flow(self.channels);
-            wbs_log::info("sprockets", &format!("FILM: {}-track heads", self.channels));
+            wbs_log::information("sprockets", &format!("FILM: {}-track heads", self.channels));
         }
     }
 
@@ -345,7 +345,7 @@ impl Recorder {
     /// Makes the two output flows and the tracks, none of them open yet.
     fn new(commands: Sender<Command>) -> Recorder {
         let out = record_flow(TRACKS);
-        wbs_log::info("sprockets", &format!("SPROCKETS: M411 tracks; files cut every {} min, {} s overlap", CHUNK / RATE_SAMPLES / 60, OVERLAP / RATE_SAMPLES));
+        wbs_log::information("sprockets", &format!("SPROCKETS: M411 tracks; files cut every {} min, {} s overlap", CHUNK / RATE_SAMPLES / 60, OVERLAP / RATE_SAMPLES));
         let film = FilmHeads::new();
         let tracks = (0..TRACKS).map(|_| TrackChain::new()).collect();
         let epoch = Instant::now();
@@ -387,7 +387,7 @@ impl Recorder {
         if self.tracks.len() != track_count {
             self.tracks.resize_with(track_count, TrackChain::new);
             self.out = record_flow(track_count);
-            wbs_log::info("sprockets", &format!("SPROCKETS: {track_count} tracks, {} film", sprockets.film.format()));
+            wbs_log::information("sprockets", &format!("SPROCKETS: {track_count} tracks, {} film", sprockets.film.format()));
         }
     }
 
@@ -470,8 +470,8 @@ fn log_follow(follow: Follow) {
     let milliseconds = |samples: f64| samples * 1000.0 / RATE_SAMPLES as f64;
     match follow {
         Follow::On => {}
-        Follow::Late(samples) => wbs_log::info("sprockets", &format!("late by {:.0} ms: timecode follows", milliseconds(samples as f64))),
-        Follow::Slewed(samples) => wbs_log::info("sprockets", &format!("clock drifted {:+.1} ms: timecode follows", milliseconds(samples as f64))),
+        Follow::Late(samples) => wbs_log::information("sprockets", &format!("late by {:.0} ms: timecode follows", milliseconds(samples as f64))),
+        Follow::Slewed(samples) => wbs_log::information("sprockets", &format!("clock drifted {:+.1} ms: timecode follows", milliseconds(samples as f64))),
         Follow::Stepped(samples) => wbs_log::warn("sprockets", &format!("clock stepped {:+.1} ms: timecode follows", milliseconds(samples as f64))),
     }
 }
@@ -499,7 +499,7 @@ mod pass_tests {
     #[test]
     fn one_block_goes_to_the_record_head_the_film_and_the_file() {
         let home = engine();
-        let source = Arc::new(MxlFlow::new(&home.shm_base_dir(), &home.domain_id(), "sprockets-pass-input", "sprockets-pass-input", RATE, 1, 480_000, 256, "rack"));
+        let source = Arc::new(MxlFlow::new(&home.shared_memory_base_folder(), &home.domain_id(), "sprockets-pass-input", "sprockets-pass-input", RATE, 1, 480_000, 256, "rack"));
         source.set_clock_locked(false);
         source.birth();
         wbs_mxl::register_flow(source.clone());

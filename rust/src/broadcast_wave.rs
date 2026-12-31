@@ -110,7 +110,7 @@ pub(super) fn writer(commands: Receiver<Command>) {
                 });
                 match result {
                     Ok(file) => {
-                        wbs_log::info("sprockets", &format!("capturing {}", path.display()));
+                        wbs_log::information("sprockets", &format!("capturing {}", path.display()));
                         open.push((id, Open { file, size_at, data: 0, synced: Instant::now(), path }));
                     }
                     Err(error) => fail("could not open", &path, error),
@@ -134,7 +134,7 @@ pub(super) fn writer(commands: Receiver<Command>) {
                     let (_, mut open_file) = open.remove(position);
                     if open_file.data % 2 == 1 { let _ = open_file.file.write_all(&[0]); }
                     match fix(&mut open_file) {
-                        Ok(()) => wbs_log::info("sprockets", &format!("closed {} ({} MB)", open_file.path.display(), open_file.data / 1_000_000)),
+                        Ok(()) => wbs_log::information("sprockets", &format!("closed {} ({} MB)", open_file.path.display(), open_file.data / 1_000_000)),
                         Err(error) => fail("could not close", &open_file.path, error),
                     }
                 }

@@ -3,7 +3,7 @@
 //!
 //! Why a separate file: the host contract (wbs_plugin) is one job, apart from the machine. lib.rs re-exports `plug`.
 
-use wbs_plugin::reply::loads_obj;
+use wbs_plugin::reply::loads_object;
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
 /// The SPROCKETS plugin. Why: the host calls it for /api/sprockets and the devices list.
@@ -30,7 +30,7 @@ impl Plugin for SprocketsPlugin {
 
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
-            "/api/sprockets" => Some(loads_obj(body).and_then(|changes| crate::post(&changes)).map(|reply| json_reply(&reply))),
+            "/api/sprockets" => Some(loads_object(body).and_then(|changes| crate::post(&changes)).map(|reply| json_reply(&reply))),
             _ => None,
         }
     }
@@ -109,25 +109,25 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
 /// tracks (sprockets/<n>/…). A machine with more than eight tracks keeps the others on /api/sprockets only.
 ///
 /// Why: the registry (`wbs_plugin::params`) gives them to IS-07, IS-12, the API (Application Programming Interface) card and LOGIC.
-pub fn params() -> Vec<wbs_plugin::params::Param> {
-    use wbs_plugin::params::Param;
+pub fn params() -> Vec<wbs_plugin::params::Parameter> {
+    use wbs_plugin::params::Parameter;
     const MODULE: &str = "sprockets";
     const API_PATH: &str = "/api/sprockets";
     let mut parameters = vec![
-        Param::boolean(MODULE, "sprockets/capture", "SPROCKETS · CAPTURE").read(API_PATH, "/capture").write(API_PATH, r#"{"capture": $v}"#),
-        Param::options(MODULE, "sprockets/fps", "SPROCKETS · FPS", &crate::FRAME_RATES).read(API_PATH, "/fps").write(API_PATH, r#"{"fps": $v}"#),
-        Param::boolean(MODULE, "sprockets/av", "SPROCKETS · A/V REC").read(API_PATH, "/av/running").write(API_PATH, r#"{"av": $v}"#),
-        Param::boolean(MODULE, "sprockets/av_alarm", "SPROCKETS · A/V ALARM").read(API_PATH, "/av/alarm"),
-        Param::text(MODULE, "sprockets/in", "SPROCKETS · IN").read(API_PATH, "/in").write(API_PATH, r#"{"in": $v}"#),
-        Param::text(MODULE, "sprockets/out", "SPROCKETS · OUT").read(API_PATH, "/out").write(API_PATH, r#"{"out": $v}"#),
+        Parameter::boolean(MODULE, "sprockets/capture", "SPROCKETS · CAPTURE").read(API_PATH, "/capture").write(API_PATH, r#"{"capture": $v}"#),
+        Parameter::options(MODULE, "sprockets/fps", "SPROCKETS · FPS", &crate::FRAME_RATES).read(API_PATH, "/fps").write(API_PATH, r#"{"fps": $v}"#),
+        Parameter::boolean(MODULE, "sprockets/av", "SPROCKETS · A/V REC").read(API_PATH, "/av/running").write(API_PATH, r#"{"av": $v}"#),
+        Parameter::boolean(MODULE, "sprockets/av_alarm", "SPROCKETS · A/V ALARM").read(API_PATH, "/av/alarm"),
+        Parameter::text(MODULE, "sprockets/in", "SPROCKETS · IN").read(API_PATH, "/in").write(API_PATH, r#"{"in": $v}"#),
+        Parameter::text(MODULE, "sprockets/out", "SPROCKETS · OUT").read(API_PATH, "/out").write(API_PATH, r#"{"out": $v}"#),
     ];
     for track_number in 1..=crate::TRACKS {
         let (path, label, pointer) = (format!("sprockets/{track_number}"), format!("M411 TRACK {track_number}"), format!("/tracks/{}", track_number - 1));
         let body = |key: &str| format!(r#"{{"track": {{"n": {track_number}, "{key}": $v}}}}"#);
-        parameters.push(Param::number(MODULE, format!("{path}/gain"), format!("{label} · GAIN"), -20.0, 20.0, "dB", 0.5).read(API_PATH, format!("{pointer}/gain_db")).write(API_PATH, body("gain_db")));
-        parameters.push(Param::boolean(MODULE, format!("{path}/arm"), format!("{label} · ARM")).read(API_PATH, format!("{pointer}/arm")).write(API_PATH, body("arm")));
-        parameters.push(Param::boolean(MODULE, format!("{path}/scratch"), format!("{label} · SCRATCH")).read(API_PATH, format!("{pointer}/scratch")).write(API_PATH, body("scratch")));
-        parameters.push(Param::text(MODULE, format!("{path}/input"), format!("{label} · INPUT")).read(API_PATH, format!("{pointer}/flow")).write(API_PATH, body("flow")));
+        parameters.push(Parameter::number(MODULE, format!("{path}/gain"), format!("{label} · GAIN"), -20.0, 20.0, "dB", 0.5).read(API_PATH, format!("{pointer}/gain_db")).write(API_PATH, body("gain_db")));
+        parameters.push(Parameter::boolean(MODULE, format!("{path}/arm"), format!("{label} · ARM")).read(API_PATH, format!("{pointer}/arm")).write(API_PATH, body("arm")));
+        parameters.push(Parameter::boolean(MODULE, format!("{path}/scratch"), format!("{label} · SCRATCH")).read(API_PATH, format!("{pointer}/scratch")).write(API_PATH, body("scratch")));
+        parameters.push(Parameter::text(MODULE, format!("{path}/input"), format!("{label} · INPUT")).read(API_PATH, format!("{pointer}/flow")).write(API_PATH, body("flow")));
     }
     parameters
 }
