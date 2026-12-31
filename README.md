@@ -93,6 +93,10 @@ Sprockets.WBSps.ca holds SPROCKETS, the recorder and player of the Ward-Beck XTM
 - It has two tabs: SPROCKETS (FILM, TRANSPORT and HEADS), then MAG WRITER (the M411 tracks).
 - Each face shows the model number M411. The name at its foot tells them apart.
 
+- ADM (the Audio Definition Model, ITU-R BS.2076): the key ADM on the TRANSPORT, or a click on a finished file, shows what
+  the file says, takes a declaration of its beds and objects, and makes a new `<name> adm.wav`. The recording is only read.
+  The Tap's asset catalogue does the work (`/api/catalogue/adm`).
+
 Purpose on a job: record up to 64 tracks by the clock, and read them back a set number of film frames later.
 
 ## Front

@@ -46,7 +46,9 @@ const over = (className: string, left: number, top: number, right: number, botto
 
 /** Gives the face of the TRANSPORT: its panel, with the timecode, the IN / OUT fields, the next cut and the newest files over it. */
 export function transportFace(state: Sprockets, on: boolean): string {
-  const files = state.files.slice(0, 4).map((file) => `<li class="${file.open ? 'lb-open' : ''}" title="${escapeMarkup(`${file.path} · ${file.tracks} tracks · ${file.seconds} s${file.uuid ? ` · ${file.uuid}` : ''}${file.read_only ? ' · read-only' : ''}`)}">${escapeMarkup(base(file.path).replace(/\.wav$/, ''))}</li>`).join('');
+  // A finished file opens its ADM sheet. One that is still being written has no model and cannot get one.
+  const nameOf = (path: string) => base(path).replace(/\.wav$/, '');
+  const files = state.files.slice(0, 4).map((file) => `<li class="${file.open ? 'lb-open' : ''}" title="${escapeMarkup(`${file.path} · ${file.tracks} tracks · ${file.seconds} s${file.uuid ? ` · ${file.uuid}` : ''}${file.read_only ? ' · read-only' : ''}${file.open ? '' : ' · click: ADM'}`)}">${file.open ? escapeMarkup(nameOf(file.path)) : `<button type="button" class="lb-adm-file" data-lb-adm="${escapeMarkup(file.path)}">${escapeMarkup(nameOf(file.path))}</button>`}</li>`).join('');
   // The alarms of the A/V take and a refused key come first: the newest files are under them.
   const troubles = [sprockets.refusal(), ...(state.av?.alarms ?? []), state.error].filter(Boolean)
     .map((text) => `<li class="lb-err" title="${escapeMarkup(text)}">${escapeMarkup(text)}</li>`).join('');
@@ -60,6 +62,7 @@ export function transportFace(state: Sprockets, on: boolean): string {
       // another of the Tap's choices, or OTHER (typed in RECORD TO).
       over('lb-field lb-bin', 18, 57, 77.28, 50.5, `<select data-lb-bin aria-label="BIN: the folder the files go to, a folder per day in it" title="${escapeMarkup(state.folder)}"${sprockets.online ? '' : ' disabled'}>${[...new Set([state.folder, ...(state.folders ?? [])].filter(Boolean))].map((folder) => `<option value="${escapeMarkup(folder)}"${folder === state.folder ? ' selected' : ''}>${escapeMarkup(folder)}</option>`).join('')}<option value="${OTHER}">OTHER FOLDER…</option></select>`),
       over('lb-cut', 52, 50, 77.28, 30, '<b>NEXT CUT</b><span data-lb-cut>--:--</span><small data-lb-free></small><i class="lb-burns" title="the cue marks: motor at 8 s, changeover at 1 s"><i data-lb-burn="8"></i><i data-lb-burn="1"></i></i>'),
+      over('lb-adm-key', 57, 27, 75, 20, `<button type="button" class="wbs-key" data-lb-adm="" title="ADM (Audio Definition Model): show and declare the beds and objects of a recording, and make the ADM file"${on ? '' : ' disabled'}>ADM</button>`),
       over('lb-files', 4, 17, 77.28, 2, `<ol>${troubles}${on ? '' : '<li class="lb-err">needs the Ward-Beck Audio Tap</li>'}${files}</ol>`),
     ].join('') + '</div>');
   return face;

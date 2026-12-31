@@ -36,6 +36,7 @@ import { editTape, tapeBusy } from '../../src/modules/masking-tape';
 import { trackAmplifierFace, tapes, GAIN } from './M411';
 import { moveDial } from '../../src/modules/square-vu';
 import { transportFace, askFolder, FRAME_RATES, OTHER } from './TRANSPORT';
+import { openAudioDefinitionModel } from './audio-definition-model';
 import { escapeMarkup } from '../../src/core/escape-markup';
 
 
@@ -221,6 +222,8 @@ export class SprocketsView {
     const channelMeter = target.closest<HTMLElement>('.lb-band-in [data-lb-c]');
     if (channelMeter && trackNumber) { const channel = +channelMeter.dataset.lbC!; sprockets.set({ track: { n: trackNumber, ch: sprockets.state.tracks[trackNumber - 1]?.ch === channel ? 0 : channel } }); this.render(); return; }
     if (!target.closest('.lb-menu') && this.menu) { this.menu = null; this.render(); }
+    const modelKey = target.closest<HTMLElement>('[data-lb-adm]');
+    if (modelKey) { openAudioDefinitionModel(modelKey.dataset.lbAdm!); return; }
     const button = target.closest<HTMLElement>('button[data-ir-mod]');
     if (!button) return;
     const module = button.dataset.irMod!, key = button.dataset.irKey!, state = sprockets.state;

@@ -133,6 +133,18 @@
 .lb-ask input { padding: 6px 8px; font: 700 0.8rem ui-monospace, monospace; color: #ff3b2f; background: #0a0606; border: 1px solid #000; border-radius: 2px; }
 .lb-ask div { display: flex; justify-content: flex-end; gap: 8px; }
 .lb-ask .wbs-key { width: auto; padding: 0 14px; height: 28px; }
+/* the ADM (Audio Definition Model) sheet (audio-definition-model.ts): a wide RECORD TO sheet with a row of fields per source */
+.lb-mod .lb-adm-key .wbs-key { width: 100%; height: 100%; }
+.lb-mod .lb-adm-file { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; }
+.lb-adm { width: min(980px, 94vw); max-height: 90vh; overflow: auto; font: 600 0.72rem/1.4 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+.lb-adm > div:first-of-type input { flex: 1; }
+.lb-adm fieldset { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; padding: 8px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 2px; }
+.lb-adm label { display: flex; flex-direction: column; gap: 2px; font-size: 0.62rem; letter-spacing: 0.06em; opacity: 0.85; }
+.lb-adm select { padding: 5px; color: #e5e7eb; background: #0a0606; border: 1px solid #000; border-radius: 2px; }
+.lb-adm table { border-collapse: collapse; }
+.lb-adm th, .lb-adm td { padding: 2px 8px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.lb-adm .lb-adm-error { color: #ef4444; opacity: 1; }
+.lb-adm .lb-adm-message:empty { display: none; }
 .lb-mod .lb-bin { align-items: center; }
 
 /* HEADS: the RECORD head's tracks over the PLAY head's, micro POD-22 pairs (index.ts) */
