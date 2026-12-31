@@ -28,6 +28,9 @@ pub(super) const LEAD: u64 = RATE_SAMPLES / 2;
 const LOW_AUDIO_SECONDS: f64 = 600.0;
 /// Video disk space under which the disk is low, in megabytes.
 const LOW_VIDEO_MEGABYTES: f64 = 2000.0;
+/// Time left on the replay's disk under which it is low, in minutes. Why: the same ten minutes as the audio disk
+/// (LOW_AUDIO_SECONDS); the replay gives minutes at the rate it writes now (X751 DISK LEFT).
+const LOW_REPLAY_MINUTES: f64 = LOW_AUDIO_SECONDS / 60.0;
 /// The time after a start before the recorders are expected to show a file and a length.
 const SETTLE: Duration = Duration::from_secs(5);
 /// How long the video length may stand still before the video is called stalled.
@@ -107,10 +110,22 @@ fn cameras_of(reply: &Value) -> Option<Vec<Camera>> {
 
 /// Reads the cameras from the answer of the route `/api/x-iso`.
 fn cameras_of_answer(answer: Option<wbs_plugin::RouteResult>) -> Option<Vec<Camera>> {
-    match answer {
-        Some(Ok(wbs_plugin::Reply::Json(200, bytes))) => cameras_of(&serde_json::from_slice(&bytes).ok()?),
-        _ => None,
-    }
+    replay_of_answer(answer).0
+}
+
+/// Reads the minutes left on the replay's disk from the reply of `/api/x-iso` (`disk_left_min`); `None` when the
+/// replay does not know them (it gives -1 then, and when nothing writes).
+fn disk_left_minutes_of(reply: &Value) -> Option<f64> {
+    reply["disk_left_min"].as_f64().filter(|minutes| *minutes >= 0.0)
+}
+
+/// Reads the cameras and the minutes left on the disk from one answer of the route `/api/x-iso`.
+fn replay_of_answer(answer: Option<wbs_plugin::RouteResult>) -> (Option<Vec<Camera>>, Option<f64>) {
+    let Some(Ok(wbs_plugin::Reply::Json(200, bytes))) = answer else { return (None, None) };
+    let Ok(reply) = serde_json::from_slice::<Value>(&bytes) else { return (None, None) };
+    let cameras = cameras_of(&reply);
+    let disk_left_minutes = cameras.as_ref().and_then(|_| disk_left_minutes_of(&reply));
+    (cameras, disk_left_minutes)
 }
 
 /// The video recorder, as the record channel drives it. Why: the tests stand in for it.
@@ -121,6 +136,10 @@ pub(super) trait Recorder {
     fn key(&self, key: &str) -> Result<Video, String>;
     /// Reads the cameras of the replay; `None` when there is no replay to read.
     fn cameras(&self) -> Option<Vec<Camera>>;
+    /// Reads the replay once: its cameras, and the minutes left on its disk (`None` when not known).
+    fn replay(&self) -> (Option<Vec<Camera>>, Option<f64>) {
+        (self.cameras(), None)
+    }
 }
 
 /// The X757 RECORD DESTINATION over the plugin registry.
@@ -149,6 +168,9 @@ impl Recorder for RecordDestination {
     }
     fn cameras(&self) -> Option<Vec<Camera>> {
         cameras_of_answer(wbs_plugin::route_get("/api/x-iso", ""))
+    }
+    fn replay(&self) -> (Option<Vec<Camera>>, Option<f64>) {
+        replay_of_answer(wbs_plugin::route_get("/api/x-iso", ""))
     }
 }
 
@@ -274,6 +296,17 @@ impl Take {
                 Some(camera) if camera.recording => {}
                 _ => self.alarm(format!("replay camera {label} stopped")),
             }
+        }
+    }
+
+    /// Checks the replay's disk while the cameras of this take record: under ten minutes at the rate it writes now is
+    /// low. Why: the replay stops every camera when its disk is full.
+    pub(super) fn watch_replay_disk(&mut self, disk_left_minutes: Option<f64>) {
+        if self.phase != Phase::Recording || self.replay_cameras.is_empty() {
+            return;
+        }
+        if disk_left_minutes.is_some_and(|minutes| minutes < LOW_REPLAY_MINUTES) {
+            self.alarm("replay disk low".into());
         }
     }
 
@@ -582,7 +615,7 @@ pub(super) fn step(recorder: &dyn Recorder, watch: bool) -> bool {
 /// checks them. Gives false when there is nothing more to watch.
 pub(super) fn step_replay(recorder: &dyn Recorder, start: u64, first: bool) -> bool {
     // Read before the lock: a replay that hangs takes seconds to answer.
-    let cameras = recorder.cameras();
+    let (cameras, disk_left_minutes) = recorder.replay();
     let mut running = lock(take());
     let Some(current) = running.as_mut().filter(|current| current.start == start) else { return false };
     let alarms = current.alarms.len();
@@ -590,6 +623,7 @@ pub(super) fn step_replay(recorder: &dyn Recorder, start: u64, first: bool) -> b
         current.note_replay_cameras(cameras);
     } else {
         current.watch_replay(cameras);
+        current.watch_replay_disk(disk_left_minutes);
     }
     if first || alarms != current.alarms.len() {
         current.write_metadata();
