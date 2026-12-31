@@ -8,8 +8,8 @@
 //!
 //! The replay's isolated cameras (X751 `ISO` (isolated camera recording) RECORD, mxl-replay, `/api/x-iso`) are watched, not
 //! started: mxl-replay records its cameras all the time, and a changed `REC` setting applies only at its next start. The
-//! cameras that record at the key press are named in the metadata, and one that stops raises an alarm. Without a
-//! replay the take runs as before.
+//! cameras that record at the key press are named in the metadata, and one that stops raises an alarm; so does the
+//! replay's disk when it has little time left. Without a replay the take runs as before.
 //!
 //! What "agree" means here: the video recorder takes no timecode, so its start is measured (the boundary, plus the time
 //! the start command took to be answered). The difference goes in the metadata beside the audio file, and it raises an
@@ -28,6 +28,8 @@ pub(super) const LEAD: u64 = RATE_SAMPLES / 2;
 const LOW_AUDIO_SECONDS: f64 = 600.0;
 /// Video disk space under which the disk is low, in megabytes.
 const LOW_VIDEO_MEGABYTES: f64 = 2000.0;
+/// Replay disk time under which the disk is low, in minutes (the replay's own DISK LEFT). Why 10: as the audio disk.
+const LOW_REPLAY_MINUTES: f64 = 10.0;
 /// The time after a start before the recorders are expected to show a file and a length.
 const SETTLE: Duration = Duration::from_secs(5);
 /// How long the video length may stand still before the video is called stalled.
@@ -85,6 +87,19 @@ pub(super) struct Camera {
     pub write_error: String,
 }
 
+/// What the replay says at one moment (a part of GET /api/x-iso).
+#[derive(Debug, Clone, Default)]
+pub(super) struct Replay {
+    pub cameras: Vec<Camera>,
+    /// The time left on the replay's disk at the rate it writes now, in minutes; negative when unknown.
+    pub disk_left_minutes: f64,
+}
+
+/// Reads the reply of `/api/x-iso`; `None` when the replay is not reachable.
+fn replay_of(reply: &Value) -> Option<Replay> {
+    Some(Replay { cameras: cameras_of(reply)?, disk_left_minutes: reply["disk_left_min"].as_f64().unwrap_or(-1.0) })
+}
+
 /// Reads the cameras of the reply of `/api/x-iso`; `None` when the replay is not reachable.
 fn cameras_of(reply: &Value) -> Option<Vec<Camera>> {
     if !reply["link"]["online"].as_bool().unwrap_or(false) {
@@ -105,10 +120,10 @@ fn cameras_of(reply: &Value) -> Option<Vec<Camera>> {
     )
 }
 
-/// Reads the cameras from the answer of the route `/api/x-iso`.
-fn cameras_of_answer(answer: Option<wbs_plugin::RouteResult>) -> Option<Vec<Camera>> {
+/// Reads the replay from the answer of the route `/api/x-iso`.
+fn replay_of_answer(answer: Option<wbs_plugin::RouteResult>) -> Option<Replay> {
     match answer {
-        Some(Ok(wbs_plugin::Reply::Json(200, bytes))) => cameras_of(&serde_json::from_slice(&bytes).ok()?),
+        Some(Ok(wbs_plugin::Reply::Json(200, bytes))) => replay_of(&serde_json::from_slice(&bytes).ok()?),
         _ => None,
     }
 }
@@ -119,8 +134,8 @@ pub(super) trait Recorder {
     fn read(&self) -> Result<Video, String>;
     /// Sends the `rec` or `stop` key.
     fn key(&self, key: &str) -> Result<Video, String>;
-    /// Reads the cameras of the replay; `None` when there is no replay to read.
-    fn cameras(&self) -> Option<Vec<Camera>>;
+    /// Reads the replay (its cameras and its disk); `None` when there is no replay to read.
+    fn replay(&self) -> Option<Replay>;
 }
 
 /// The X757 RECORD DESTINATION over the plugin registry.
@@ -147,8 +162,8 @@ impl Recorder for RecordDestination {
     fn key(&self, key: &str) -> Result<Video, String> {
         video_of(wbs_plugin::route_post("/api/x-record", &json!({"key": key}).to_string()))
     }
-    fn cameras(&self) -> Option<Vec<Camera>> {
-        cameras_of_answer(wbs_plugin::route_get("/api/x-iso", ""))
+    fn replay(&self) -> Option<Replay> {
+        replay_of_answer(wbs_plugin::route_get("/api/x-iso", ""))
     }
 }
 
@@ -274,6 +289,14 @@ impl Take {
                 Some(camera) if camera.recording => {}
                 _ => self.alarm(format!("replay camera {label} stopped")),
             }
+        }
+    }
+
+    /// Checks the replay's disk while the take records cameras of the replay. Why a negative time is left alone: the
+    /// replay does not know it, or writes nothing.
+    pub(super) fn watch_replay_disk(&mut self, disk_left_minutes: f64) {
+        if self.phase == Phase::Recording && !self.replay_cameras.is_empty() && (0.0..LOW_REPLAY_MINUTES).contains(&disk_left_minutes) {
+            self.alarm("replay disk low".into());
         }
     }
 
@@ -582,7 +605,9 @@ pub(super) fn step(recorder: &dyn Recorder, watch: bool) -> bool {
 /// checks them. Gives false when there is nothing more to watch.
 pub(super) fn step_replay(recorder: &dyn Recorder, start: u64, first: bool) -> bool {
     // Read before the lock: a replay that hangs takes seconds to answer.
-    let cameras = recorder.cameras();
+    let replay = recorder.replay();
+    let disk_left_minutes = replay.as_ref().map_or(-1.0, |replay| replay.disk_left_minutes);
+    let cameras = replay.map(|replay| replay.cameras);
     let mut running = lock(take());
     let Some(current) = running.as_mut().filter(|current| current.start == start) else { return false };
     let alarms = current.alarms.len();
@@ -590,6 +615,7 @@ pub(super) fn step_replay(recorder: &dyn Recorder, start: u64, first: bool) -> b
         current.note_replay_cameras(cameras);
     } else {
         current.watch_replay(cameras);
+        current.watch_replay_disk(disk_left_minutes);
     }
     if first || alarms != current.alarms.len() {
         current.write_metadata();
