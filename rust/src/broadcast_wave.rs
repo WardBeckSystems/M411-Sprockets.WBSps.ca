@@ -33,11 +33,16 @@ pub struct WaveHeader {
     pub frame_size: u64,
 }
 
+/// The iXML element of the moment at which a capture started, inside the vendor object `WARD_BECK`. The asset catalogue of the Tap
+/// reads it as the creation date of the take (WardBeckSystems/WBSps.ca-Site-building-tools#176).
+pub(super) const START_ELEMENT: &str = "CAPTURE_START";
+
 /// What the header says of where the audio comes from.
 pub(super) enum Told<'told> {
     Nothing,
-    /// A capture: its context at the start (capture_context.rs).
-    Captured(&'told Value),
+    /// A capture: its context at the start (capture_context.rs), and the moment of its first sample on the clock of this
+    /// machine with its zone (`timecode::moment_of`). An empty moment is left out.
+    Captured(&'told Value, &'told str),
     /// A file made from another one.
     Derived(&'told Origin),
 }
@@ -81,10 +86,12 @@ impl ToldParts {
                 vendor: format!("<{RECIPE_ELEMENT}>{}</{RECIPE_ELEMENT}>{}", escape_xml(&origin.recipe), origin.context),
                 changes: None,
             },
-            Told::Captured(context) => {
+            Told::Captured(context, started) => {
                 // The iXML specification has the room, and TOD: the timecode is the time of day.
                 let room = context["room"]["value"].as_str().map(|room| format!("<LOCATION><LOCATION_NAME>{}</LOCATION_NAME></LOCATION>", escape_xml(room))).unwrap_or_default();
-                let start = format!("<{CONTEXT_ELEMENT}>{}</{CONTEXT_ELEMENT}><{CHANGES_ELEMENT}>", escape_xml(&context.to_string()));
+                // The creation date with its zone: the bext chunk has the local day and the time of UTC (Coordinated Universal Time), and no zone.
+                let moment = Some(started).filter(|started| !started.is_empty()).map(|started| format!("<{START_ELEMENT}>{}</{START_ELEMENT}>", escape_xml(started))).unwrap_or_default();
+                let start = format!("{moment}<{CONTEXT_ELEMENT}>{}</{CONTEXT_ELEMENT}><{CHANGES_ELEMENT}>", escape_xml(&context.to_string()));
                 let changes = start.len();
                 ToldParts { beside: format!("{room}<TIMECODE_SOURCE><PROTOCOL>TOD</PROTOCOL></TIMECODE_SOURCE>"), vendor: format!("{start}{:CHANGES_ROOM$}</{CHANGES_ELEMENT}>", "[]"), changes: Some(changes) }
             }
@@ -104,7 +111,7 @@ pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, time
     let mut header = long_wave::short_start();
     // bext.
     let mut history = format!("A=PCM,F={RATE},W=24,M=multitrack,T=Ward-Beck SPROCKETS M411\r\n");
-    if let Told::Captured(context) = told { history.push_str(&coding_history(context, RATE)); }
+    if let Told::Captured(context, _) = told { history.push_str(&coding_history(context, RATE)); }
     let mut bext = vec![0u8; 602];
     let put = |buffer: &mut Vec<u8>, at: usize, length: usize, text: &str| { let text = text.as_bytes(); buffer[at..at + text.len().min(length)].copy_from_slice(&text[..text.len().min(length)]); };
     put(&mut bext, 0, 256, &format!("SPROCKETS {timecode} {frame_rate} fps: {}", tracks.join(", ")));
@@ -434,12 +441,17 @@ mod long_wave_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{timecode::date_of, RATE_SAMPLES};
+    use super::super::{timecode::{date_of, moment_of}, RATE_SAMPLES};
 
     #[test]
     fn date_and_header() {
         assert_eq!(date_of(0, 0), "1970-01-01");
         assert_eq!(date_of(1_796_342_400 * RATE_SAMPLES, 0), "2026-12-04");
+        // The creation date of a take: the same moment on the clock of three zones, each with its zone.
+        let moment = 1_798_679_700 * RATE_SAMPLES;
+        assert_eq!(moment_of(moment, -5 * 3600), "2026-12-30T20:15:00-05:00");
+        assert_eq!(moment_of(moment, 0), "2026-12-31T01:15:00+00:00");
+        assert_eq!(moment_of(moment, 5 * 3600 + 1800), "2026-12-31T06:45:00+05:30");
         let identifier = super::super::identity::new_identifier(0);
         let WaveHeader { bytes: header, size_at: at, checksum_at, .. } = broadcast_wave_header(&["TRK1 a".into(), "TRK2 b".into(), "TRK3 c".into()], 12345, "2026-12-04", "00:00:00;00", "29.97", &identifier);
         assert_eq!(&header[..4], b"RIFF");

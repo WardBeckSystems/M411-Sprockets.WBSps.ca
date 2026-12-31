@@ -152,6 +152,16 @@ pub(super) fn date_of(now: u64, offset_seconds: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// Gives the moment of samples since the Unix epoch as the clock of a zone shows it, with that zone: `2026-12-30T20:15:00-05:00`
+/// (RFC 3339, the form of ISO (International Organization for Standardization) 8601 that the catalogue reads). `offset_seconds`: the
+/// seconds east of UTC (Coordinated Universal Time). Why: the creation date of a take is a moment, and a day alone or a time with no
+/// zone does not say which (WardBeckSystems/WBSps.ca-Site-building-tools#176).
+pub(super) fn moment_of(now: u64, offset_seconds: i64) -> String {
+    let second_of_day = ((now / RATE_SAMPLES) as i64 + offset_seconds).rem_euclid(86400);
+    let (sign, minutes_east) = (if offset_seconds < 0 { '-' } else { '+' }, offset_seconds.abs() / 60);
+    format!("{}T{:02}:{:02}:{:02}{sign}{:02}:{:02}", date_of(now, offset_seconds), second_of_day / 3600, second_of_day / 60 % 60, second_of_day % 60, minutes_east / 60, minutes_east % 60)
+}
+
 
 // ── the pace of the writer ───────────────────────────────────────────────────────────────────────────────────────────
 
