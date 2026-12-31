@@ -495,8 +495,8 @@ mod pass_tests {
         let mut sprockets = Sprockets::fresh();
         sprockets.folder = std::env::temp_dir().join(format!("wbs-sprockets-fewer-{}", std::process::id())).to_string_lossy().into_owned();
         sprockets.mode = Mode::Roll;
-        let (commands, received) = std::sync::mpsc::channel();
-        let mut takes = Takes { commands, current: None, tail: None, next_id: 1 };
+        let (commands, received) = std::sync::mpsc::sync_channel(super::super::outbox::ROOM);
+        let mut takes = Takes { commands: Outbox::new(commands), current: None, tail: None, next_id: 1 };
         let block = |track_count: usize| vec![vec![0.5; 1]; track_count];
         takes.cut(&mut sprockets, DAY + 1, 1, &[0, 7]);
         takes.add_sample(&block(8), 0);
