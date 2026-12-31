@@ -49,12 +49,12 @@
   },
   "made again": {
     "flows": {
-      "wbs-sprockets": "15600 frames 33618f592a3bc460",
-      "wbs-sprockets-play": "15600 frames 9c7e7a020001b21c"
+      "wbs-sprockets": "15600 frames 7a362cce928e40d8",
+      "wbs-sprockets-play": "15600 frames a8b81668d124c15c"
     },
-    "files": "[{\"id\":1,\"tracks\":2,\"bytes\":306720,\"digest\":225178422939083570,\"closed\":true},{\"id\":2,\"tracks\":2,\"bytes\":711360,\"digest\":12015982853677427573,\"closed\":false},{\"id\":3,\"tracks\":3,\"bytes\":211680,\"digest\":10344953514939723491,\"closed\":true}]",
-    "tracks": "[{\"n\":1,\"flow\":\"test-voice\",\"label\":\"NAME test-voice\",\"ch\":0,\"gain_db\":0.0,\"lo_db\":0.0,\"hi_db\":0.0,\"gap_db\":0.0,\"scratch\":false,\"arm\":true,\"dbfs\":-10.5,\"rms\":-15.4,\"inputs\":[-10.5]},{\"n\":2,\"flow\":\"test-music\",\"label\":\"NAME test-music\",\"ch\":2,\"gain_db\":6.0,\"lo_db\":3.0,\"hi_db\":-4.0,\"gap_db\":0.0,\"scratch\":false,\"arm\":true,\"dbfs\":-120.0,\"rms\":-120.0,\"inputs\":[-120.0,-120.0]},{\"n\":3,\"flow\":\"test-music\",\"label\":\"NAME test-music\",\"ch\":0,\"gain_db\":0.0,\"lo_db\":0.0,\"hi_db\":0.0,\"gap_db\":2.0,\"scratch\":true,\"arm\":true,\"dbfs\":-120.0,\"rms\":-120.0,\"inputs\":[-120.0,-120.0]},{\"n\":4,\"flow\":\"test-missing\",\"label\":\"\",\"ch\":0,\"gain_db\":0.0,\"lo_db\":0.0,\"hi_db\":0.0,\"gap_db\":0.0,\"scratch\":false,\"arm\":false,\"dbfs\":-120.0,\"rms\":-120.0,\"inputs\":[]}]",
-    "film": "{\"input\":\"\",\"input_label\":\"\",\"format\":\"35\",\"stacks\":1,\"offset_perfs\":3,\"max_perfs\":400,\"offset_frames\":\"0+3\",\"offset_ms\":30.0,\"perfs_per_frame\":4,\"film_fps\":25.0,\"ips\":18.75,\"feet\":\"5+08\",\"perfs_run\":352.8999999999985,\"in\":[-10.5,-120.0,-120.0,-120.0],\"out\":[-10.5,-120.0,-120.0,-120.0],\"out_flow\":\"wbs-sprockets-play\",\"tracks\":4}",
+    "files": "[{\"id\":1,\"tracks\":2,\"bytes\":306720,\"digest\":225178422939083570,\"closed\":true},{\"id\":2,\"tracks\":2,\"bytes\":711360,\"digest\":17695865294687383904,\"closed\":false},{\"id\":3,\"tracks\":3,\"bytes\":211680,\"digest\":10344953514939723491,\"closed\":true}]",
+    "tracks": "[{\"n\":1,\"flow\":\"test-voice\",\"label\":\"NAME test-voice\",\"ch\":0,\"gain_db\":0.0,\"lo_db\":0.0,\"hi_db\":0.0,\"gap_db\":0.0,\"scratch\":false,\"arm\":true,\"dbfs\":-10.5,\"rms\":-15.4,\"inputs\":[-10.5]},{\"n\":2,\"flow\":\"test-music\",\"label\":\"NAME test-music\",\"ch\":2,\"gain_db\":6.0,\"lo_db\":3.0,\"hi_db\":-4.0,\"gap_db\":0.0,\"scratch\":false,\"arm\":true,\"dbfs\":-8.5,\"rms\":-15.8,\"inputs\":[-14.0,-14.0,-14.0,-14.0]},{\"n\":3,\"flow\":\"test-music\",\"label\":\"NAME test-music\",\"ch\":0,\"gain_db\":0.0,\"lo_db\":0.0,\"hi_db\":0.0,\"gap_db\":2.0,\"scratch\":true,\"arm\":true,\"dbfs\":-21.5,\"rms\":-30.5,\"inputs\":[-14.0,-14.0,-14.0,-14.0]},{\"n\":4,\"flow\":\"test-missing\",\"label\":\"\",\"ch\":0,\"gain_db\":0.0,\"lo_db\":0.0,\"hi_db\":0.0,\"gap_db\":0.0,\"scratch\":false,\"arm\":false,\"dbfs\":-120.0,\"rms\":-120.0,\"inputs\":[]}]",
+    "film": "{\"input\":\"\",\"input_label\":\"\",\"format\":\"35\",\"stacks\":1,\"offset_perfs\":3,\"max_perfs\":400,\"offset_frames\":\"0+3\",\"offset_ms\":30.0,\"perfs_per_frame\":4,\"film_fps\":25.0,\"ips\":18.75,\"feet\":\"5+08\",\"perfs_run\":352.8999999999985,\"in\":[-10.5,-8.5,-21.5,-120.0],\"out\":[-10.5,-8.3,-21.5,-120.0],\"out_flow\":\"wbs-sprockets-play\",\"tracks\":4}",
     "timecode": "01:10:02:11",
     "state": "off",
     "error": "TRK 4: test-missing not found"

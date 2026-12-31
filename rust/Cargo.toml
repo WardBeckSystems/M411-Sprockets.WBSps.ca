@@ -18,14 +18,14 @@ flac-codec = "1.3"
 symphonia-core = "0.5"
 symphonia-bundle-flac = "0.5"
 uuid = { version = "1", features = ["v7"] }
-wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
-wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
-wbs-values = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
-wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
-wbs-rackio = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "e88b753108a8e69bd66a179f7a374416c7c83bf7" }
+wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "e88b753108a8e69bd66a179f7a374416c7c83bf7" }
+wbs-values = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "e88b753108a8e69bd66a179f7a374416c7c83bf7" }
+wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "e88b753108a8e69bd66a179f7a374416c7c83bf7" }
+wbs-rackio = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "e88b753108a8e69bd66a179f7a374416c7c83bf7" }
 
 [dev-dependencies]
-wbs-pass-proof = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+wbs-pass-proof = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "e88b753108a8e69bd66a179f7a374416c7c83bf7" }
 
 [build-dependencies]
-wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b9b7e0b36823893cfd34935ca3be6e18a0da1af3" }
+wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "e88b753108a8e69bd66a179f7a374416c7c83bf7" }

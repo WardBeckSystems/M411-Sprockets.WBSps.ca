@@ -45,7 +45,7 @@
 //!
 //! This file holds the state, the status, the POST changes and the start. The other jobs are in their own files:
 //! timecode.rs (timecode and the clock), dsp.rs (SCRATCH and the equaliser trims), broadcast_wave.rs (the Broadcast WAVE header and the
-//! writer thread), engine.rs (the audio thread), identity.rs (the identifier and the checksum of a recording), long_wave.rs (a file above 4 gigabytes), protection.rs (a finished file is read-only), derive.rs (a change is a new file), flac_copy.rs (a FLAC (Free Lossless Audio Codec) copy), declaration.rs (what an operator declares), capture_context.rs (the context that each file carries), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
+//! writer thread), engine.rs (the audio thread), input.rs (its inputs), outbox.rs (its way to the writer thread), identity.rs (the identifier and the checksum of a recording), long_wave.rs (a file above 4 gigabytes), protection.rs (a finished file is read-only), derive.rs (a change is a new file), flac_copy.rs (a FLAC (Free Lossless Audio Codec) copy), declaration.rs (what an operator declares), capture_context.rs (the context that each file carries), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
 //! plugin.rs (the Tap host). The Tap host uses this crate through `plug`.
 
 mod av_record;
@@ -59,8 +59,10 @@ mod engine;
 mod flac_copy;
 mod folders;
 mod identity;
+mod input;
 mod long_wave;
 mod mix_follow;
+mod outbox;
 mod plugin;
 mod protection;
 mod store;
@@ -76,7 +78,7 @@ use folders::{default_folder, drive_folders, folder_choices, set_folder};
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::sync_channel;
 use std::sync::{Mutex, OnceLock};
 use store::{restore, save};
 use wbs_rackio::lock;
@@ -334,12 +336,12 @@ impl Sprockets {
         }
     }
     /// Gives the indexes of the armed tracks.
-    fn armed(&self) -> Vec<usize> {
-        (0..self.tracks.len()).filter(|&track_index| self.tracks[track_index].arm).collect()
+    fn armed(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.tracks.len()).filter(|&track_index| self.tracks[track_index].arm)
     }
     /// Gives the status of the machine (GET /api/sprockets).
     fn json(&self) -> Value {
-        let armed = self.armed().len();
+        let armed = self.armed().count();
         let free = free_bytes(&self.folder);
         let bytes_per_second = (armed.max(1) * 3) as u64 * RATE_SAMPLES;
         json!({
@@ -423,7 +425,9 @@ fn searched_folders() -> Vec<PathBuf> {
 ///
 /// Why: the Tap host lists the devices of each plugin. It is fast: it reads the state under its lock (no disk or drive scan).
 pub fn devices() -> Vec<wbs_plugin::Device> {
-    devices_of(&lock(state()))
+    // The audio thread waits for this lock: it is held for the copy only.
+    let copy = lock(state()).clone();
+    devices_of(&copy)
 }
 
 /// Gives the devices of the state `g`. Why: the test uses it without the lock.
@@ -451,7 +455,7 @@ fn devices_of(sprockets: &Sprockets) -> Vec<wbs_plugin::Device> {
         on: sprockets.mode != Mode::Off,
         writes: vec![FLOW.into()],
         endpoints: vec!["/api/sprockets".into()],
-        extra: json!({"state": match sprockets.mode { Mode::Off => "off", Mode::Wait => "wait", Mode::Roll => "roll" }, "armed": sprockets.armed().len(),
+        extra: json!({"state": match sprockets.mode { Mode::Off => "off", Mode::Wait => "wait", Mode::Roll => "roll" }, "armed": sprockets.armed().count(),
             "fps": sprockets.frame_rate, "folder": sprockets.folder, "lock": sprockets.synced}),
         ..Default::default()
     });
@@ -587,7 +591,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
 /// Why: plugin.rs calls it 3 s after the plug, when the MXL engine is up.
 pub fn start() {
     restore();
-    let (sender, receiver) = channel();
+    let (sender, receiver) = sync_channel(outbox::ROOM);
     std::thread::Builder::new().name("sprockets-writer".into()).spawn(move || writer(receiver)).ok();
     std::thread::Builder::new().name("sprockets-context".into()).spawn(capture_context::gatherer).ok();
     std::thread::Builder::new().name("sprockets".into()).spawn(move || worker(sender)).ok();

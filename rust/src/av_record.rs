@@ -170,7 +170,7 @@ pub(super) struct Audio {
 impl Audio {
     /// Reads the audio recorder out of the state of the machine.
     fn of(sprockets: &Sprockets) -> Audio {
-        let armed = sprockets.armed().len().max(1) as u64;
+        let armed = sprockets.armed().count().max(1) as u64;
         let open = sprockets.files.iter().find(|file| file.open);
         Audio {
             rolling: sprockets.mode == Mode::Roll,
@@ -495,7 +495,7 @@ pub(super) fn press_record(recorder: &dyn Recorder) -> Result<u64, String> {
     if sprockets.follow_mix && mix_follow::tracks_are_blank(&sprockets) {
         mix_follow::follow_mix(&mut sprockets);
     }
-    if sprockets.armed().is_empty() {
+    if sprockets.armed().next().is_none() {
         return Err("A/V REC: no track is armed".into());
     }
     let new = Take::new(sprockets.now, &sprockets.frame_rate, &video, Instant::now());
