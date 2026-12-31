@@ -170,6 +170,123 @@ Capture: each armed track goes into one 24-bit 48 kHz Broadcast WAVE. The timeco
 mark of the day and continues one second past it: consecutive files overlap by exactly 48 000 samples. To arm or
 disarm a track during a capture also cuts a file.
 
+A file that passes 4 GB (ten minutes of 50 tracks or more) becomes RF64 while it is recorded: the same chunks, with
+64-bit sizes in the chunk `ds64`, which takes the place of the empty chunk `JUNK` at the start. Shorter files stay WAVE files.
+Not every program opens RF64; ffmpeg and libsndfile (and the programs made with them) do.
+GStreamer 1.24 plays only its first 2 GB. See
+[AUDIO-FORMATS.md](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap/blob/main/docs/AUDIO-FORMATS.md) of the Tap.
+
+### The identity of a recording
+
+A recording is named by its UUID (Universally Unique Identifier), not by its path. A renamed or moved file keeps it.
+
+| Where | What |
+|---|---|
+| The iXML chunk of the file | `FILE_UID`: the UUID (version 7: it starts with the time of the first sample), from the moment the file opens. `WARD_BECK` / `AUDIO_SHA256`: the checksum, from the moment it closes; spaces until then |
+| `<name>.wav.json` | `asset`: `{uuid, audio_sha256}` |
+| `<name>.wav.av.json` | `audio_uuid`, beside `audio_file` |
+| `GET /api/sprockets` | `uuid`, `audio_sha256` and `read_only` (null until the file closes) in each row of `files` |
+
+- The checksum is SHA-256 (Secure Hash Algorithm, 256 bits) of the audio data only. A header edit does not change it.
+  The writer thread counts it as it writes, so nothing is read again at the close.
+- `GET /api/sprockets/asset?uuid=<uuid>` gives where the recording is now: `{uuid, files: [{path, audio_sha256,
+  read_only, derived_from}], searched}`. It reads the headers of the WAVE and FLAC files in the BIN, the default folder, the recent folders and the
+  Sprockets folder of each drive, eight folders deep. A file moved elsewhere is not found until the BIN goes there.
+- `&check=1` also reads the audio (seconds for a long file) and adds `check: {state, audio_sha256}`: `unchanged`,
+  `changed`, `not sealed` (no checksum in the file: still recording, or cut short by a crash) or `unreadable`.
+- A copy has the UUID of its original: `files` gives each of them.
+- A file from before this has no UUID. It opens and plays as before, is named by its path, and is not written to.
+
+### The capture context
+
+Each file says how it was made, with nothing to type at the time of the take. Rule: declared, never guessed. Each value
+stands with its `source`, and what is not known is left out.
+
+| Value | Where it is known | In the context |
+|---|---|---|
+| Sample rate, date, timecode | SPROCKETS | The format chunk, `bext` and `SPEED` in the iXML chunk, as before |
+| Clock | The NTP (Network Time Protocol) client of the Tap | `clock`: `timecode_from`, `synchronized`, `daemon`, `server`, `stratum`, `offset`. In iXML also `TIMECODE_SOURCE` / `PROTOCOL` `TOD` (time of day) |
+| Gain of the recorder | The settings of the M411 | `tracks[].recorder`: GAIN, the equaliser trims, SCRATCH |
+| Input | The settings of the M411 | `tracks[].input`: the flow and the channel |
+| The modules before the input, with their settings (a trim, an equaliser) | The signal path of the Tap | `tracks[].path.modules`: the twelve nearest |
+| Microphone and pattern | Picked on a FADERS strip in this browser, or declared | `tracks[].declared[].microphone` |
+| Gain of the microphone preamplifier | Declared. The Tap cannot read it | `tracks[].declared[].preamplifier_gain_db` |
+| Performer | Declared | `tracks[].declared[].performer` |
+| Room, operator | Declared | `room` (in iXML also `LOCATION` / `LOCATION_NAME`), `operator` |
+
+- In the file: JSON (JavaScript Object Notation) in the iXML chunk, `WARD_BECK` / `CAPTURE_CONTEXT`. The coding history of
+  the `bext` chunk has a line for each track with the gains and the microphone, without names of people. The sidecar has
+  the same as `capture_context`.
+- **The file has the values at its start.** Each 10-minute file has its own start. A change during the file goes in
+  `CAPTURE_CHANGES` as `{sample, what, now}`; `now: null` is a value that is not known any more. `sample` is where the
+  writer noticed it, at most about one second late. The changes are written while the take runs, so a take that is cut
+  short has them. The header has room for about a hundred; then `left_out` counts the others, and the sidecar
+  (`capture_context_changes`) has them all. A changed clock offset alone is not a change.
+- A microphone belongs to its source, not to the track. `place` tells how it stands: `this input`, or `routed into this
+  input` for a source before it (in a mix there can be many, and one of them can be silent).
+- The signal path and the clock are read on their own thread, each second and each ten seconds. An answer older than 30
+  seconds is not used.
+- A repaired copy has the context of its take. An export has none, because the names were declared for the recording; its
+  link leads to the source.
+- The files are not signed. C2PA (Coalition for Content Provenance and Authenticity) signing needs a key and decisions of
+  the owner.
+
+What the Tap cannot know, an operator declares:
+
+```sh
+curl -s localhost:8467/api/sprockets/declaration -d '{"room": "Studio A", "operator": {"name": "…", "agreed": true}, "sources": [{"flow": "<flow id>", "channel": 1, "microphone": {"maker": "…", "model": "…", "pattern": "cardioid", "serial_number": "…"}, "preamplifier_gain_db": 42, "performer": {"name": "…", "agreed": true}}]}'
+```
+
+- A key that is not given stays, `null` takes it back, and a wrong key changes nothing. `channel` 0 or none is the whole flow.
+- A name needs `"agreed": true`: the person agreed to have it in the files. A name is forgotten when the Tap restarts, is not in
+  `sprockets.json`, the log, the command journal or `GET /api/sprockets`, and can be read at `GET
+  /api/sprockets/declaration`. **A name in a finished file stays there**: to take it back afterwards, delete the file and its
+  sidecar, or keep an export.
+- The room, the microphones and the preamplifier gains stay in `sprockets.json`, with the time when they were declared.
+- The picks on the FADERS strips go to the Tap when SPROCKETS opens and at each push of ENABLE CAPTURE or A/V REC in that
+  browser (`source`: `picked on FADERS channel 3`). They never replace what an operator declared here.
+
+### A finished recording is not written to again
+
+| State | On the disk |
+|---|---|
+| Recording | Writable. The writer thread adds audio and corrects the sizes in the header each second |
+| Finished (it has its checksum) | Read-only: the write permission is taken from everyone. The checksum is the last write |
+| Cut short by a crash or a full disk | Writable, no checksum, and left as it is. A repair makes a finished copy |
+
+- You can still rename, move and delete a finished file: only the permission bits of the file change. To write to it,
+  give the permission back (`chmod u+w`).
+- A disk without permission bits (an exFAT card, some network drives) cannot do this. The capture goes on. The row of the
+  file has `"read_only": false`, and the TRANSPORT, `error` and the log say `finished but not read-only: …`.
+- Files from before this keep their permissions. The sidecars stay writable: they are descriptions, not audio.
+- A file is never recorded over another one. When the name is taken (two Taps that record to one network folder), the new
+  file is `<name> (2).wav`.
+
+A change of audio is a new file beside the recording, read-only too, with a UUID and a checksum of its own:
+
+```sh
+curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "export", "first_sample": 48000, "end_sample": 96000, "gain_db": -3, "fade_in_samples": 480, "fade_out_samples": 480}'
+curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "repair"}'
+curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "flac"}'
+```
+
+- `export` writes `<name> export.wav`: the part from `first_sample` up to `end_sample` (default: all), with the gain
+  (−120 … 40 dB) and straight fades. It refuses a source that is not finished or whose audio has changed.
+  `clipped_samples` counts the samples that the gain made too loud; they are held at full scale.
+- `repair` writes `<name> repair.wav` from a take that was cut short: all the audio to the end of the file, with a
+  correct header. It refuses a file that changed in the last 10 seconds: it can still be recording.
+- `flac` writes `<name>.flac`, a FLAC (Free Lossless Audio Codec) copy with every sample the same. FLAC has at most 8 channels: a
+  recording with more tracks becomes a set, `<name> tracks 1-8.flac` … Each file is decoded again and compared with the
+  recording before it is given. The UUID, the link to the source, the track names and the checksum are in its comments, with the
+  names of the iXML elements. The checksum is that of the decoded samples, so a copy with every track has the checksum of its
+  recording. The capture context comes along only with `"context": true`. No new file is made from a FLAC copy.
+  The answer is `{files: [ … ]}`, with the keys below for each file.
+- The answer is `{uuid, path, audio_sha256, read_only, not_read_only, clipped_samples, derived_from}`. It comes when the
+  file is written (seconds for a long one).
+- The new file names its source by the UUID: `HISTORY` / `PARENT_UID` in the iXML chunk, with the recipe in `WARD_BECK` /
+  `RECIPE`, and `derived_from: {uuid, audio_sha256, file, recipe}` in its sidecar. `GET /api/sprockets/asset` gives
+  `derived_from` and `read_only` for each file.
+
 The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) does the work (`rust/`, `GET` /
 `POST /api/sprockets`). Rest the pointer on a control to see its API call. The bucket polls and draws only while it is
 on screen.
@@ -232,6 +349,9 @@ POST /api/sprockets   {track: {n, flow?, ch?: 0 (mono sum) | 1…, gain_db?: -20
                       {av: bool}  (A/V REC: audio and video)
 ```
 
+- `GET /api/sprockets/asset?uuid=<uuid>[&check=1]` finds a recording. See [The identity of a recording](#the-identity-of-a-recording).
+- `POST /api/sprockets/asset` makes a new file from a recording. See [A finished recording is not written to again](#a-finished-recording-is-not-written-to-again).
+- `GET` and `POST /api/sprockets/declaration`: what is declared for the recordings. See [The capture context](#the-capture-context).
 - `n` is the number of a track, 1 … the number of tracks (8 at the start, max. 64).
 - `{follow_mix: bool}` is also a POST field, and `GET` gives `follow_mix` (default `true`). See [Follow mix](#follow-mix).
 - `GET /api/mixmanifest` gives `{masters, anc}`: each master with its sources, and the ANC (ancillary) data.
@@ -447,6 +567,10 @@ list `follow_mix`. The profile names the bucket CAPTURE (`7D 00 00 0E 01`); the 
 | `rust/src/timecode.rs` | Timecode labels and parsing, the UTC clock from MXL, the zone offset and the date |
 | `rust/src/dsp.rs` | The SCRATCH filter and the EQ trims |
 | `rust/src/broadcast_wave.rs` | The Broadcast WAVE header and the writer thread |
+| `rust/src/long_wave.rs` | The 64-bit sizes of a file above 4 GB (RF64) |
+| `rust/src/identity.rs` | The UUID and the checksum of a recording, and the reader of the headers |
+| `rust/src/derive.rs` | A new file made from a recording: export, repair, FLAC |
+| `rust/src/flac_copy.rs` | The FLAC copy |
 | `rust/src/engine.rs` | The audio thread: tracks, film, capture and cuts |
 | `rust/src/folders.rs` | Where the bin goes: default, recent and drive folders |
 | `rust/src/mix_follow.rs` | Follow mix and the sidecar file of each recording |

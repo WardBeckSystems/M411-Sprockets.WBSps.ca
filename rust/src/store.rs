@@ -26,6 +26,7 @@ pub(super) fn save() {
         "in": sprockets.timecode_in.map(|samples_of_day| timecode_label(samples_of_day, &sprockets.frame_rate)), "out": sprockets.timecode_out.map(|samples_of_day| timecode_label(samples_of_day, &sprockets.frame_rate)),
         "fps": sprockets.frame_rate, "follow_mix": sprockets.follow_mix, "folder": sprockets.folder, "recent": sprockets.recent,
         "film": {"input": sprockets.film.input, "offset_perfs": sprockets.film.offset_perforations},
+        "declared": super::declaration::saved(),
     });
     drop(sprockets);
     if let Err(error) = std::fs::write(file(), serde_json::to_string_pretty(&saved).unwrap_or_default()) {
@@ -39,6 +40,7 @@ pub(super) fn save() {
 pub(super) fn restore() {
     let Ok(text) = std::fs::read_to_string(file()) else { return };
     let Ok(saved) = serde_json::from_str::<Value>(&text) else { return };
+    super::declaration::restore(&saved["declared"]);
     let mut sprockets = lock(state());
     if let Some(follow) = saved.get("follow_mix").and_then(Value::as_bool) { sprockets.follow_mix = follow; }
     if let Some(text) = saved.get("fps").and_then(Value::as_str).filter(|text| FRAME_RATES.contains(text)) { sprockets.frame_rate = text.to_string(); }

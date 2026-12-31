@@ -28,6 +28,10 @@
 //!
 //! ```text
 //! GET  /api/sprockets   all: tracks, transport, timecode, NTP lock, files, meters, free disk
+//! GET  /api/sprockets/asset?uuid=<uuid>[&check=1]   where a recording is now, whatever its name (identity.rs)
+//! POST /api/sprockets/asset   {uuid, make: "export" | "repair" | "flac", …}   a new file made from a recording (derive.rs)
+//! GET  /api/sprockets/declaration   what an operator declared for the recordings (declaration.rs)
+//! POST /api/sprockets/declaration   {room?, operator?, sources?: [{flow, channel?, microphone?, …}]}
 //! POST /api/sprockets   {av: true | false} (audio and video on one frame boundary, av_record.rs) ·
 //!                       {track: {n: 1…, flow?, `ch`?: 0 (mono sum) | 1…, gain_db?: -20…20, lo_db?, hi_db?, gap_db?, scratch?, arm?}} ·
 //!                       {tracks: 1…64} · {input: flow} · {film: {offset_perfs}} ·
@@ -41,19 +45,27 @@
 //!
 //! This file holds the state, the status, the POST changes and the start. The other jobs are in their own files:
 //! timecode.rs (timecode and the clock), dsp.rs (SCRATCH and the equaliser trims), broadcast_wave.rs (the Broadcast WAVE header and the
-//! writer thread), engine.rs (the audio thread), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
+//! writer thread), engine.rs (the audio thread), identity.rs (the identifier and the checksum of a recording), long_wave.rs (a file above 4 gigabytes), protection.rs (a finished file is read-only), derive.rs (a change is a new file), flac_copy.rs (a FLAC (Free Lossless Audio Codec) copy), declaration.rs (what an operator declares), capture_context.rs (the context that each file carries), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
 //! plugin.rs (the Tap host). The Tap host uses this crate through `plug`.
 
 mod av_record;
 mod broadcast_wave;
+mod capture_context;
+mod declaration;
+mod derive;
 mod dsp;
 mod engine;
+mod flac_copy;
 mod folders;
+mod identity;
+mod long_wave;
 mod mix_follow;
 mod plugin;
+mod protection;
 mod store;
 mod timecode;
-pub use broadcast_wave::broadcast_wave_header;
+pub use broadcast_wave::{broadcast_wave_header, WaveHeader};
+pub use identity::{audio_checksum, find, read_capture_context, read_identity, WaveIdentity};
 pub use plugin::plug;
 pub use timecode::{timecode_label, timecode_parse, RECORD_FRAME_RATE};
 
@@ -126,6 +138,11 @@ enum Mode {
 
 /// One row of the files list in the status (the newest 12 files).
 struct FileRow {
+    identifier: uuid::Uuid,
+    /// The checksum of the audio. None until the writer thread has closed the file.
+    audio_checksum: Option<String>,
+    /// The closed file refuses writing. None until then; false: the disk does not keep the permission.
+    read_only: Option<bool>,
     path: String,
     timecode: String,
     tracks: usize,
@@ -340,7 +357,7 @@ impl Sprockets {
             "folders": folder_choices(&self.folder, &self.recent, &drive_folders()),
             "free_bytes": free,
             "free_hours": free.map(|free_space| ((free_space / bytes_per_second) as f64 / 3600.0 * 10.0).round() / 10.0),
-            "files": self.files.iter().map(|file| json!({"path": file.path, "tc": file.timecode, "tracks": file.tracks, "seconds": (file.samples as f64 / RATE_SAMPLES as f64).round(), "open": file.open})).collect::<Vec<_>>(),
+            "files": self.files.iter().map(|file| json!({"path": file.path, "uuid": file.identifier.to_string(), "audio_sha256": file.audio_checksum, "read_only": file.read_only, "tc": file.timecode, "tracks": file.tracks, "seconds": (file.samples as f64 / RATE_SAMPLES as f64).round(), "open": file.open})).collect::<Vec<_>>(),
             "flow": FLOW,
             "film": self.film.json(&self.frame_rate),
             "error": self.errors.join("; "),
@@ -354,6 +371,43 @@ pub fn status() -> Value {
     // Read after the state is let go. Why: the A/V record key holds its take while it locks the state (a deadlock else).
     status["av"] = av_record::status();
     status
+}
+
+/// Finds the recording that `query` names (GET /api/sprockets/asset?uuid=…&check=1) in every folder that the bin can be.
+///
+/// Why: a reference holds the UUID (Universally Unique Identifier), and this gives the path of today.
+pub fn asset(query: &str) -> Result<Value, String> {
+    let value = |key: &str| wbs_plugin::reply::query_value(query, key).unwrap_or_default();
+    identity::asset(&value("uuid"), value("check") == "1", &searched_folders())
+}
+
+/// Makes a new file from a recording (POST /api/sprockets/asset): an export with a recipe, or a repaired copy. The
+/// recording itself is only read.
+pub fn derive(request: &Map<String, Value>) -> Result<Value, String> {
+    derive::make(request, &searched_folders())
+}
+
+/// Gives what is declared for the recordings (GET /api/sprockets/declaration), names of people too.
+pub fn declarations() -> Value {
+    declaration::status()
+}
+
+/// Declares the room, the operator, or the microphone, preamplifier gain and performer of a source (POST
+/// /api/sprockets/declaration). Gives all declarations. A take that rolls gets them as a change.
+pub fn declare(changes: &Map<String, Value>) -> Result<Value, String> {
+    let declarations = declaration::post(changes)?;
+    save();
+    Ok(declarations)
+}
+
+/// Gives every folder that the bin can be. Recordings are looked for there.
+fn searched_folders() -> Vec<PathBuf> {
+    // The state is let go before the disks are read: the audio thread needs it.
+    let (folder, recent) = {
+        let sprockets = lock(state());
+        (sprockets.folder.clone(), sprockets.recent.clone())
+    };
+    folder_choices(&folder, &recent, &drive_folders()).into_iter().map(PathBuf::from).collect()
 }
 
 /// Gives the devices of SPROCKETS (GET /api/plugins): one M411 for each track, the recorder (the transport and the flow
@@ -519,13 +573,15 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
     Ok(status())
 }
 
-/// Starts the machine: it restores the settings, then starts the writer thread and the audio thread.
+/// Starts the machine: it restores the settings, then starts the writer thread, the audio thread and the thread that
+/// gathers the capture context.
 ///
 /// Why: plugin.rs calls it 3 s after the plug, when the MXL engine is up.
 pub fn start() {
     restore();
     let (sender, receiver) = channel();
     std::thread::Builder::new().name("sprockets-writer".into()).spawn(move || writer(receiver)).ok();
+    std::thread::Builder::new().name("sprockets-context".into()).spawn(capture_context::gatherer).ok();
     std::thread::Builder::new().name("sprockets".into()).spawn(move || worker(sender)).ok();
 }
 

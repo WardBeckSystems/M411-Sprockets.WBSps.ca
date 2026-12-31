@@ -9,10 +9,13 @@
 //!   one track each, from `wbs_rackio::manifest`. A track picked by hand is never overwritten, unless FOLLOW MIX is switched on again.
 //! - The sidecar: each recorded file `<name>.wav` gets `<name>.wav.json` beside it: the start (time code and samples), the tracks, the masters with every
 //!   source (its SDP (Session Description Protocol), its place in space (pan) and time (delay)) and the ANC (ancillary) data that rides with the mix.
+//!   Its `asset` names the recording by its UUID (Universally Unique Identifier), so that a renamed file is still found (identity.rs).
 
+use super::capture_context::{self, Facts};
 use super::{Sprockets, Track, MOST_TRACKS};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
 use wbs_rackio::manifest::{anc_snapshot, manifest_json, snapshot, source_sdp, MixSource};
 
 /// Gives the flows to record, in order: each master's own flow, then the sources of the masters, each once. Each is `(flow, label)`.
@@ -63,7 +66,7 @@ pub(super) fn tracks_are_blank(sprockets: &Sprockets) -> bool {
 }
 
 /// Gives the sidecar of a file as JSON (JavaScript Object Notation).
-pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, start_sample: u64, tracks: &[usize]) -> Value {
+pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, start_sample: u64, tracks: &[usize], identifier: &Uuid) -> Value {
     let masters = snapshot();
     let find_source = |flow: &str| -> Option<MixSource> { masters.iter().flat_map(|manifest| manifest.sources.iter()).find(|source| source.flow == flow).cloned() };
     let recorded: Vec<Value> = tracks
@@ -84,25 +87,56 @@ pub(super) fn sidecar(sprockets: &Sprockets, file_name: &str, timecode: &str, st
             })
         })
         .collect();
+    let context = capture_context::context(&Facts::of(sprockets, tracks));
     json!({
         "schema": "wbs-sprockets-sidecar/1",
         "file": file_name,
+        "asset": {"uuid": identifier.to_string(), "audio_sha256": null},
         "start": {"timecode_utc": timecode, "timecode_rate": sprockets.frame_rate, "sample_since_unix_epoch": start_sample, "rate_hertz": super::RATE},
         "tracks": recorded,
         "masters": manifest_json(&masters),
         "anc": anc_snapshot(),
         "follow_mix": sprockets.follow_mix,
+        // The same as in the file (capture_context.rs). The writer thread adds the changes.
+        "capture_context": context,
+        "capture_context_changes": [],
     })
 }
 
-/// Writes the sidecar of the file at `path` beside it (`<name>.wav.json`). Why: `open_file` calls it when a file opens. A failure is told in the log only.
-pub(super) fn write_sidecar(path: &Path, sidecar_json: &Value) {
+/// Gives the path of the sidecar of the file at `path`.
+fn sidecar_path(path: &Path) -> PathBuf {
     let mut text = path.as_os_str().to_owned();
     text.push(".json");
-    // The first file of a day: the writer thread has not made the day folder yet.
-    let _ = path.parent().map(std::fs::create_dir_all);
-    if let Err(error) = std::fs::write(&text, serde_json::to_string_pretty(sidecar_json).unwrap_or_default()) {
-        wbs_log::warn("sprockets", &format!("could not write the sidecar {}: {error}", Path::new(&text).display()));
+    text.into()
+}
+
+/// Puts the checksum of the closed file at `path` in its sidecar. Why: the writer thread calls it at the close. A sidecar
+/// that is gone, or that is of another recording, stays as it is: the file itself has the checksum too.
+pub(super) fn seal_sidecar(path: &Path, identifier: &Uuid, checksum: &str) {
+    change_sidecar(path, identifier, |content| content["asset"]["audio_sha256"] = json!(checksum));
+}
+
+/// Changes the sidecar of the file at `path`. A sidecar that is gone, or that is of another recording, stays as it is.
+pub(super) fn change_sidecar(path: &Path, identifier: &Uuid, change: impl FnOnce(&mut Value)) {
+    let sidecar = sidecar_path(path);
+    let Some(mut content) = std::fs::read_to_string(&sidecar).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()) else { return };
+    if content["asset"]["uuid"] != json!(identifier.to_string()) {
+        return;
+    }
+    change(&mut content);
+    // Beside it, then over it: a crash leaves the old sidecar or the new one, never half of one.
+    let new = sidecar.with_extension("json.new");
+    let written = std::fs::write(&new, serde_json::to_string_pretty(&content).unwrap_or_default()).and_then(|_| std::fs::rename(&new, &sidecar));
+    if let Err(error) = written {
+        wbs_log::warn("sprockets", &format!("could not write the sidecar {}: {error}", sidecar.display()));
+    }
+}
+
+/// Writes the sidecar of the file at `path` beside it (`<name>.wav.json`). Why: the writer thread calls it when a file opens, and derive.rs for each file it makes. A failure is told in the log only.
+pub(super) fn write_sidecar(path: &Path, sidecar_json: &Value) {
+    let sidecar = sidecar_path(path);
+    if let Err(error) = std::fs::write(&sidecar, serde_json::to_string_pretty(sidecar_json).unwrap_or_default()) {
+        wbs_log::warn("sprockets", &format!("could not write the sidecar {}: {error}", sidecar.display()));
     }
 }
 
@@ -134,7 +168,7 @@ mod tests {
         let mut sprockets = Sprockets::fresh();
         sprockets.tracks[0].flow = "side-mic".into();
         sprockets.tracks[0].arm = true;
-        let sidecar_json = sidecar(&sprockets, "take.wav", "01:02:03:04", 123, &[0]);
+        let sidecar_json = sidecar(&sprockets, "take.wav", "01:02:03:04", 123, &[0], &Uuid::nil());
         let track = &sidecar_json["tracks"][0];
         assert_eq!(track["member_of"], json!(["S1"]));
         assert_eq!(track["pan"], json!(0.25));

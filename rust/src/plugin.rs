@@ -15,13 +15,20 @@ impl Plugin for SprocketsPlugin {
         "sprockets"
     }
 
+    /// Why: the host writes the start of each other POST in its log, and a declaration can have the name of a person in it.
+    fn quiet_post(&self, path: &str, _body: &str) -> bool {
+        path == "/api/sprockets/declaration"
+    }
+
     fn devices(&self) -> Vec<wbs_plugin::Device> {
         crate::devices()
     }
 
-    fn get(&self, path: &str, _query: &str) -> Option<RouteResult> {
+    fn get(&self, path: &str, query: &str) -> Option<RouteResult> {
         match path {
             "/api/sprockets" => Some(Ok(json_reply(&crate::status()))),
+            "/api/sprockets/asset" => Some(crate::asset(query).map(|reply| json_reply(&reply))),
+            "/api/sprockets/declaration" => Some(Ok(json_reply(&crate::declarations()))),
             // what each master is made of, every source with its SDP, place in space and time, and the ANC (ancillary) data (the flux capacitor's list)
             "/api/mixmanifest" => Some(Ok(json_reply(&serde_json::json!({"masters": wbs_rackio::manifest::manifest_json(&wbs_rackio::manifest::snapshot()), "anc": wbs_rackio::manifest::anc_snapshot()})))),
             _ => None,
@@ -31,6 +38,8 @@ impl Plugin for SprocketsPlugin {
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
             "/api/sprockets" => Some(loads_object(body).and_then(|changes| crate::post(&changes)).map(|reply| json_reply(&reply))),
+            "/api/sprockets/asset" => Some(loads_object(body).and_then(|request| crate::derive(&request)).map(|reply| json_reply(&reply))),
+            "/api/sprockets/declaration" => Some(loads_object(body).and_then(|changes| crate::declare(&changes)).map(|reply| json_reply(&reply))),
             _ => None,
         }
     }
@@ -172,6 +181,16 @@ mod tests {
         let hop = super::hop(crate::FLOW).unwrap();
         assert!(!hop.inputs.contains(&input), "the track taken: its flow is gone");
         assert!(!hop.steps.iter().any(|step| step.contains("M411 track 1 ")), "{:?}", hop.steps);
+    }
+
+    /// The route makes a new file only from a recording that is named; the work itself is tested in derive_tests.rs.
+    #[test]
+    fn the_asset_route_refuses_a_request_with_no_recording() {
+        use wbs_plugin::Plugin;
+        for body in ["{}", r#"{"uuid": "../take.wav", "make": "export"}"#, r#"{"uuid": "00000000-0000-0000-0000-000000000000", "make": "overwrite"}"#] {
+            assert!(super::SprocketsPlugin.post("/api/sprockets/asset", body).unwrap().is_err(), "{body}");
+        }
+        assert!(super::SprocketsPlugin.post("/api/sprockets/other", "{}").is_none());
     }
 
     #[test]

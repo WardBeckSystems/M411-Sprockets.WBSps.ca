@@ -43,7 +43,7 @@ fn started(recorder: &StandIn, instant: Instant) -> Take {
 }
 
 fn audio(take: &Take) -> Audio {
-    Audio { rolling: true, rolled_at: Some(take.start), open_file: Some("/audio/take.wav".into()), write_error: String::new(), free_seconds: Some(10_000.0) }
+    Audio { rolling: true, rolled_at: Some(take.start), open_file: Some("/audio/take.wav".into()), open_identifier: Some(Uuid::nil()), write_error: String::new(), free_seconds: Some(10_000.0) }
 }
 
 /// The video as it looks `seconds` into the take, one second behind the clock in its length.
@@ -51,6 +51,23 @@ fn video_at(recorder: &StandIn, seconds: u64) -> Result<Video, String> {
     let mut video = recorder.read().unwrap();
     video.duration_milliseconds = (seconds * 1000).saturating_sub(1000) as f64;
     Ok(video)
+}
+
+/// The metadata of a take still leads to its audio after the audio got another name in another folder.
+#[test]
+fn a_renamed_audio_file_is_found_from_the_metadata() {
+    let folder = crate::identity::tests::Folder::new("metadata");
+    let (wave, identifier, _) = crate::engine::record_take(&folder.0.join("bin"), 480);
+    let recorder = stand_in(3.0);
+    let mut take = started(&recorder, Instant::now());
+    let audio = Audio { open_file: Some(wave.to_string_lossy().into_owned()), open_identifier: Some(identifier), ..audio(&take) };
+    take.watch(&audio, &video_at(&recorder, 2), take.start_at + Duration::from_secs(2));
+    take.write_metadata();
+    let metadata: Value = serde_json::from_str(&std::fs::read_to_string(format!("{}.av.json", wave.display())).unwrap()).unwrap();
+    let renamed = folder.0.join("scene 4.wav");
+    std::fs::rename(&wave, &renamed).unwrap();
+    let reference = Uuid::parse_str(metadata["audio_uuid"].as_str().unwrap()).unwrap();
+    assert_eq!(crate::find(reference, std::slice::from_ref(&folder.0)), [renamed]);
 }
 
 #[test]

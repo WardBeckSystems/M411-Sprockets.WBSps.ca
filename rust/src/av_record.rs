@@ -20,6 +20,7 @@ use super::{lock, mix_follow, state, Mode, Sprockets, DAY, RATE_SAMPLES};
 use serde_json::{json, Value};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 /// The time from a key press to the earliest frame boundary used. Why: both recorders must be told before it arrives.
 pub(super) const LEAD: u64 = RATE_SAMPLES / 2;
@@ -158,6 +159,8 @@ pub(super) struct Audio {
     pub rolled_at: Option<u64>,
     /// The newest open file.
     pub open_file: Option<String>,
+    /// Its UUID (Universally Unique Identifier).
+    pub open_identifier: Option<Uuid>,
     /// The errors of the writer thread ("" when none).
     pub write_error: String,
     /// The time left on the audio disk, in seconds.
@@ -168,10 +171,12 @@ impl Audio {
     /// Reads the audio recorder out of the state of the machine.
     fn of(sprockets: &Sprockets) -> Audio {
         let armed = sprockets.armed().len().max(1) as u64;
+        let open = sprockets.files.iter().find(|file| file.open);
         Audio {
             rolling: sprockets.mode == Mode::Roll,
             rolled_at: sprockets.rolled_at,
-            open_file: sprockets.files.iter().find(|file| file.open).map(|file| file.path.clone()),
+            open_file: open.map(|file| file.path.clone()),
+            open_identifier: open.map(|file| file.identifier),
             write_error: sprockets.errors.iter().filter(|error| error.starts_with("could not")).cloned().collect::<Vec<_>>().join("; "),
             free_seconds: super::free_bytes(&sprockets.folder).map(|free| free as f64 / (armed * 3 * RATE_SAMPLES) as f64),
         }
@@ -206,6 +211,8 @@ pub(super) struct Take {
     video_format: String,
     video_file: String,
     audio_file: String,
+    /// The reference to the audio file that a new name does not break.
+    audio_identifier: Option<Uuid>,
     /// The replay's cameras (number, label) that recorded at the key press; empty without a replay.
     replay_cameras: Vec<(u32, String)>,
     /// The last video length seen, and when it last moved.
@@ -238,6 +245,7 @@ impl Take {
             video_format: video.format.clone(),
             video_file: String::new(),
             audio_file: String::new(),
+            audio_identifier: None,
             replay_cameras: Vec::new(),
             length: (0.0, None),
             lag: None,
@@ -349,6 +357,7 @@ impl Take {
         if let Some(file) = &audio.open_file {
             if self.audio_file.is_empty() {
                 self.audio_file = file.clone();
+                self.audio_identifier = audio.open_identifier;
             }
         }
         // One second after the boundary the audio thread has certainly passed it.
@@ -417,7 +426,7 @@ impl Take {
             "video_start_tc": self.label(self.video_start), "video_stop_tc": self.label(self.video_stop),
             "offset_ms": self.offset_milliseconds().map(|offset| (offset * 10.0).round() / 10.0),
             "video_format": self.video_format, "video_fps": self.video_frames_per_second,
-            "audio_file": self.audio_file, "video_file": self.video_file,
+            "audio_file": self.audio_file, "audio_uuid": self.audio_identifier.map(|identifier| identifier.to_string()), "video_file": self.video_file,
             "replay_cameras": self.replay_cameras.iter().map(|(_, label)| label).collect::<Vec<_>>(),
             "alarm": !self.alarms.is_empty(), "alarms": self.alarms,
         })

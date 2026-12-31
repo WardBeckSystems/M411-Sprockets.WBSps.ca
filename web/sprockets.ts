@@ -11,6 +11,7 @@
 
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { tapBase } from '../../src/core/tap-base';
+import { declarePickedMicrophones } from './picked-microphones';
 
 /** The Tap's address. */
 const DAEMON = tapBase();
@@ -21,8 +22,12 @@ export const RATE = 48000;
 export interface Track { 'n': number; flow: string; label: string; 'ch': number; 'gain_db': number; 'lo_db': number; 'hi_db': number; 'gap_db': number; scratch: boolean; arm: boolean; dbfs: number; rms: number; inputs: number[] }
 import type { Film } from './FILM';
 
-/** One row of the files list in the status. */
-export interface LbFile { path: string; tc: string; tracks: number; seconds: number; open: boolean }
+/**
+ * One row of the files list in the status. `uuid` (Universally Unique Identifier) names the recording whatever its file is
+ * called; `audio_sha256` is the checksum of its audio, null until it closes; `read_only` is true when the
+ * finished file refuses writing, false when its disk does not keep the permission. An older Tap gives none of them.
+ */
+export interface LbFile { path: string; uuid?: string; audio_sha256?: string | null; read_only?: boolean | null; tc: string; tracks: number; seconds: number; open: boolean }
 /** The `av` part of the GET /api/sprockets reply: the take of the A/V record key (audio and video on one frame boundary). */
 export interface AvTake { running: boolean; phase: 'idle' | 'waiting' | 'recording' | 'stopping' | 'done'; alarm: boolean; alarms: string[] }
 
@@ -140,6 +145,7 @@ class SprocketsClient {
     this.busy = true;
     try {
       this.take(await (await fetch(`${DAEMON}/api/sprockets`, { cache: 'no-store' })).json());
+      if (!this.online) void declarePickedMicrophones(DAEMON);
       this.online = true;
     } catch {
       if (this.online) { this.online = false; this.shape = ''; this.emit(); }
@@ -163,6 +169,9 @@ class SprocketsClient {
     if (!this.online) return 'no TAP';
     const track = body.track as Partial<Track> & { 'n': number } | undefined;
     if (track) Object.assign(this.state.tracks[track.n - 1] ?? {}, track);
+    // At the same time as the capture and not before it: a record key does not wait. The file takes a pick that comes
+    // after its start as a change.
+    if (body.capture || body.av) void declarePickedMicrophones(DAEMON);
     for (const key of ['capture', 'fps', 'folder'] as const) if (key in body) (this.state as any)[key] = body[key];
     void fetch(`${DAEMON}/api/sprockets`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(async (response) => {
