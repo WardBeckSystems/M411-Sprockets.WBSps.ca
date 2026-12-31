@@ -11,10 +11,14 @@
  * - Only what was picked goes: with no pattern picked, no pattern is sent, although the strip draws one.
  * - Two strips with one flow and different microphones: nobody knows which one is right, so none is sent.
  * - A browser with no picks sends nothing and takes nothing back: the picks can be in another browser.
+ * - A strip has two inputs (XTM (Ward-Beck XTM console) #429), each with its own source and its own pick. The pick of
+ *   input 2 goes with the source of input 2, also while the strip hears input 1.
  */
 
 /** The storage key of the picks (Faders.WBSps.ca/web/mic-panel.ts). */
 const PICKS_KEY = 'xtm.faders.mics';
+/** The storage key of the picks on the second input of the strips. */
+const SECOND_PICKS_KEY = 'xtm.faders.microphones.second';
 /** How the origin of a pick on a strip starts. */
 const STRIP = 'FADERS channel ';
 
@@ -23,7 +27,7 @@ interface Pick { maker: string; model: string; pattern?: string }
 /** One source of POST /api/sprockets/declaration. */
 interface PickedSource { flow: string; microphone: Pick | null; picked_on: string }
 /** The parts that are read of a strip (GET /api/faders) and of a declared source (GET /api/sprockets/declaration). */
-interface Strip { 'ch': number; flow: string }
+interface Strip { 'ch': number; flow: string; second?: { flow: string } }
 interface DeclaredSource { flow: string; channel?: number; microphone?: { source: string } }
 
 /** Gives the picks of this browser, by the number of the strip. */
@@ -34,17 +38,29 @@ function picksOf(stored: string | null): Record<string, Pick> {
   } catch { return {}; }
 }
 
-/** Gives the sources to declare: each picked strip with a flow, and `null` for a flow whose pick is gone. */
-export function pickedSources(picks: Record<string, Pick>, strips: Strip[], declared: DeclaredSource[]): PickedSource[] {
-  if (!Object.keys(picks).length) return [];
+/** One input of a strip that has a pick and a flow. */
+interface PickedInput { flow: string; pick: Pick; origin: string }
+
+/** Gives the inputs of the strips that have a pick and a flow: input 1 with `picks`, input 2 with `secondPicks`. */
+function pickedInputs(picks: Record<string, Pick>, secondPicks: Record<string, Pick>, strips: Strip[]): PickedInput[] {
+  return strips.flatMap((strip) => [
+    { flow: strip.flow, pick: picks[strip.ch], origin: `${STRIP}${strip.ch}` },
+    { flow: strip.second?.flow ?? '', pick: secondPicks[strip.ch], origin: `${STRIP}${strip.ch} input 2` },
+  ]).filter((input): input is PickedInput => !!input.pick && !!input.flow);
+}
+
+/**
+ * Gives the sources to declare: each picked input of a strip with a flow, and `null` for a flow whose pick is gone.
+ * `secondPicks` are the picks on the second input of the strips.
+ */
+export function pickedSources(picks: Record<string, Pick>, strips: Strip[], declared: DeclaredSource[], secondPicks: Record<string, Pick> = {}): PickedSource[] {
+  if (!Object.keys(picks).length && !Object.keys(secondPicks).length) return [];
   const found = new Map<string, PickedSource | null>();
-  for (const strip of strips) {
-    const pick = picks[strip.ch];
-    if (!pick || !strip.flow) continue;
+  for (const { flow, pick, origin } of pickedInputs(picks, secondPicks, strips)) {
     const microphone: Pick = { maker: pick.maker, model: pick.model, ...(pick.pattern ? { pattern: pick.pattern } : {}) };
-    const before = found.get(strip.flow);
+    const before = found.get(flow);
     const agrees = before === undefined || (before && JSON.stringify(before.microphone) === JSON.stringify(microphone));
-    found.set(strip.flow, agrees ? before ?? { flow: strip.flow, microphone, picked_on: `${STRIP}${strip.ch}` } : null);
+    found.set(flow, agrees ? before ?? { flow, microphone, picked_on: origin } : null);
   }
   const gone = declared
     .filter((source) => !source.channel && source.microphone?.source.startsWith(`picked on ${STRIP}`) && !found.get(source.flow))
@@ -55,11 +71,11 @@ export function pickedSources(picks: Record<string, Pick>, strips: Strip[], decl
 /** Sends the picks to the Tap at `tap`. A failure is not told: the recording then has no picked microphone. */
 export async function declarePickedMicrophones(tap: string): Promise<void> {
   try {
-    const picks = picksOf(localStorage.getItem(PICKS_KEY));
-    if (!Object.keys(picks).length) return;
+    const picks = picksOf(localStorage.getItem(PICKS_KEY)), secondPicks = picksOf(localStorage.getItem(SECOND_PICKS_KEY));
+    if (!Object.keys(picks).length && !Object.keys(secondPicks).length) return;
     const read = async (path: string) => (await fetch(`${tap}${path}`, { cache: 'no-store' })).json();
     const [faders, declaration] = await Promise.all([read('/api/faders'), read('/api/sprockets/declaration')]);
-    const sources = pickedSources(picks, faders.channels ?? [], declaration.sources ?? []);
+    const sources = pickedSources(picks, faders.channels ?? [], declaration.sources ?? [], secondPicks);
     if (!sources.length) return;
     await fetch(`${tap}/api/sprockets/declaration`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sources }) });
   } catch {}
