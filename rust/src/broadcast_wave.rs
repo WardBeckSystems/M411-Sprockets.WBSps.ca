@@ -410,6 +410,7 @@ pub(super) fn writer_with(commands: Receiver<Command>, look: &Look) {
                         fail("could not write", &open.remove(position).file.path, error);
                     }
                 }
+                super::outbox::give_back(bytes);
             }
             Command::Close { id } => {
                 if let Some(position) = open.iter().position(|recording| recording.id == id) {

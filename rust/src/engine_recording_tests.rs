@@ -7,10 +7,12 @@
 //!
 //! A meant change of the sound: `WBS_GOLDEN_BLESS=1 cargo test -p wbs-sprockets recorded`, then commit the file.
 
+use super::super::outbox::{give_back, ROOM};
 use super::*;
 use serde_json::{json, Map, Value};
 use std::sync::mpsc::Receiver;
 use wbs_pass_proof::{Noise, Recording, TestClock};
+use wbs_rackio::opener::Desk;
 
 /// The samples of one pass: 5 milliseconds at 48 kHz.
 const STEP_FRAMES: usize = 240;
@@ -38,9 +40,18 @@ pub(super) fn in_its_own_process(name: &str, body: fn()) {
     assert!(output.status.success() && text.contains("1 passed"), "{text}");
 }
 
+/// Makes a machine on the clock of the test, and gives what goes to its writer thread. No thread opens its inputs: the test
+/// does the looks.
+pub(super) fn recorder() -> (Recorder, Receiver<Command>) {
+    let (sender, commands) = std::sync::mpsc::sync_channel(ROOM);
+    (Recorder::new(sender, TestClock::now, Opener::new(MOST_TRACKS)), commands)
+}
+
 /// The machine with its sources, driven by the test.
 struct Booth {
     recorder: Recorder,
+    desk: Arc<Desk>,
+    clerk: TrackClerk,
     commands: Receiver<Command>,
     voice: Noise,
     music: Noise,
@@ -58,20 +69,27 @@ impl Booth {
         *lock(state()) = Sprockets::fresh();
         TestClock::start_again();
         let (voice, music) = (Noise::new("test-voice", 1, 0.3), Noise::new("test-music", 2, 0.2));
-        let (sender, commands) = std::sync::mpsc::channel();
-        let recorder = Recorder::new(sender);
+        let (recorder, commands) = recorder();
+        let desk = recorder.opener.desk();
         let mut recording = Recording::new(FLOW);
         recording.follow();
-        Booth { recorder, commands, voice, music, recording, time: DAY * 20_000 + CHUNK * 7 - RATE_SAMPLES / 2, pass: 0, files: Vec::new() }
+        Booth { recorder, desk, clerk: TrackClerk::default(), commands, voice, music, recording, time: DAY * 20_000 + CHUNK * 7 - RATE_SAMPLES / 2, pass: 0, files: Vec::new() }
     }
 
-    /// Changes the machine as the routes do, and lets the thread take the change.
+    /// Does one look of the opener thread.
+    fn look(&mut self) {
+        self.desk.look(TestClock::now(), &mut self.clerk);
+    }
+
+    /// Changes the machine as the routes do, and lets the threads take the change.
     fn change(&mut self, change: impl FnOnce(&mut Sprockets)) {
         {
             let mut sprockets = lock(state());
             change(&mut sprockets);
             sprockets.dirty = true;
         }
+        self.recorder.reopen();
+        self.look();
         self.recorder.reopen();
         // A new flow of the play head is made now, not in the next pass: its place is then the recording's from the start.
         let track_count = lock(state()).tracks.len();
@@ -96,6 +114,7 @@ impl Booth {
             self.time += frame_count as u64;
             self.recording.take();
             self.take_commands();
+            self.look();
         }
     }
 
@@ -109,6 +128,7 @@ impl Booth {
                     let before = file["digest"].as_u64().expect("the digest");
                     file["digest"] = json!(bytes.iter().fold(before, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)));
                     file["bytes"] = json!(file["bytes"].as_u64().expect("the count") + bytes.len() as u64);
+                    give_back(bytes);
                 }
                 Command::Close { id } => file_of(&mut self.files, id)["closed"] = json!(true),
             }
