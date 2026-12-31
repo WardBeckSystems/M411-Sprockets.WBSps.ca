@@ -444,7 +444,8 @@ fn devices_of(sprockets: &Sprockets) -> Vec<wbs_plugin::Device> {
             on: track.arm,
             reads: (!track.flow.is_empty()).then(|| track.flow.clone()).into_iter().collect(),
             endpoints: vec![format!("/api/sprockets#track{}", track_index + 1)],
-            extra: json!({"ch": track.channel, "gain_db": track.gain_decibels, "scratch": track.scratch}),
+            // `input_places`: one input place, listed also while nothing is connected (XTM (Ward-Beck XTM console) issue 260)
+            extra: json!({"input_places": 1, "ch": track.channel, "gain_db": track.gain_decibels, "scratch": track.scratch}),
             ..Default::default()
         })
         .collect();
