@@ -295,11 +295,14 @@ impl Takes {
         }
     }
 
-    /// Adds sample `sample_index` of each recorded track to the buffer of each open file, in 24 bits.
+    /// Adds sample `sample_index` of each recorded track to the buffer of each open file, in 24 bits. A track that is
+    /// not there any more gives silence. Why: the tail of an overlap still names the tracks from before the number of
+    /// tracks went down.
     fn add_sample(&mut self, track_outputs: &[Vec<f64>], sample_index: usize) {
         for recording in [self.current.as_mut(), self.tail.as_mut()].into_iter().flatten() {
             for &track_index in &recording.tracks {
-                let value = (track_outputs[track_index][sample_index].clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
+                let sample = track_outputs.get(track_index).and_then(|output| output.get(sample_index)).copied().unwrap_or(0.0);
+                let value = (sample.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
                 recording.buffer.extend_from_slice(&value.to_le_bytes()[..3]);
             }
         }
@@ -493,6 +496,26 @@ pub(super) fn worker(commands: Sender<Command>) {
 #[cfg(test)]
 mod pass_tests {
     use super::*;
+
+    /// Fewer tracks during a capture: the file with the old tracks runs out its overlap in silence, the new one goes on.
+    #[test]
+    fn a_capture_goes_on_when_the_number_of_tracks_goes_down() {
+        let mut sprockets = Sprockets::fresh();
+        sprockets.folder = std::env::temp_dir().join(format!("wbs-sprockets-fewer-{}", std::process::id())).to_string_lossy().into_owned();
+        sprockets.mode = Mode::Roll;
+        let (commands, received) = std::sync::mpsc::channel();
+        let mut takes = Takes { commands, current: None, tail: None, next_id: 1 };
+        let block = |track_count: usize| vec![vec![0.5; 1]; track_count];
+        takes.cut(&mut sprockets, DAY + 1, 1, &[0, 7]);
+        takes.add_sample(&block(8), 0);
+        sprockets.tracks.truncate(4);
+        takes.cut(&mut sprockets, DAY + 2, 2, &[0]);
+        takes.add_sample(&block(4), 0);
+        takes.send(&mut sprockets);
+        let lengths: Vec<(u64, usize)> = received.try_iter().filter_map(|command| if let Command::Data { id, bytes } = command { Some((id, bytes.len())) } else { None }).collect();
+        assert_eq!(lengths, vec![(2, 3), (1, 12)], "one track in the new file, two in the old one");
+        let _ = std::fs::remove_dir_all(&sprockets.folder);
+    }
 
     /// One block of an armed track comes out on the record head flow, one perforation later on the play head flow, and
     /// in the file of the capture as 24-bit samples.
