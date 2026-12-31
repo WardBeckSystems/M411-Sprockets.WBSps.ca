@@ -17,16 +17,16 @@ const STEP_FRAMES: usize = 240;
 /// Set in the process that `in_its_own_process` starts.
 const CHILD: &str = "WBS_SPROCKETS_RECORDING_TEST_CHILD";
 
-/// Runs `body` in a new process of this test program that runs the test `name` only, with its settings in a folder of its
-/// own.
-fn in_its_own_process(name: &str, body: fn()) {
+/// Runs `body` in a new process of this test program that runs the test `name` of the engine only, with its settings in
+/// a folder of its own.
+pub(super) fn in_its_own_process(name: &str, body: fn()) {
     if std::env::var_os(CHILD).is_some() {
         return body();
     }
-    let folder = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("{}-{}", name.replace("::", "-"), std::process::id()));
     std::fs::create_dir_all(&folder).expect("the folder of the test");
     let output = std::process::Command::new(std::env::current_exe().expect("this program"))
-        .args([&format!("engine::recording_tests::{name}"), "--exact", "--nocapture"])
+        .args([&format!("engine::{name}"), "--exact", "--nocapture"])
         .env(CHILD, "1")
         .env("HOME", &folder)
         .env("XDG_STATE_HOME", &folder)
@@ -182,14 +182,14 @@ fn the_run_is_the_recorded_one() {
 
 #[test]
 fn the_recorded_blocks_are_the_same() {
-    in_its_own_process("the_recorded_blocks_are_the_same", the_run_is_the_recorded_one);
+    in_its_own_process("recording_tests::the_recorded_blocks_are_the_same", the_run_is_the_recorded_one);
 }
 
 /// The same run on a thread that says that it is an audio thread. Why: wbs_mxl leaves its file work to another thread then,
 /// and that must not change a sample.
 #[test]
 fn an_audio_thread_records_the_same_blocks() {
-    in_its_own_process("an_audio_thread_records_the_same_blocks", || {
+    in_its_own_process("recording_tests::an_audio_thread_records_the_same_blocks", || {
         wbs_rackio::real_time::declare_audio_thread();
         the_run_is_the_recorded_one();
     });

@@ -31,6 +31,15 @@ struct In {
 }
 
 impl In {
+    /// Lets the reader go when its flow is no longer the one under its name: the writer closed it, or made it again.
+    ///
+    /// Why: a closed flow still gives its last write head, so the track stayed silent for good.
+    fn release_replaced(&mut self) {
+        if matches!(&self.reader, Some(Reader::Own(flow)) if !engine().flow(&self.source).is_some_and(|current| Arc::ptr_eq(&current, flow))) {
+            self.reader = None;
+        }
+    }
+
     /// Gives `sample_count` samples of channel `channel` (0: the mono sum): as many as the flow has, and silence for the rest.
     /// `peaks` gets the peak of each channel (the meters of the input).
     fn take(&mut self, sample_count: usize, channel: usize, peaks: &mut Vec<f64>) -> Vec<f64> {
@@ -165,6 +174,7 @@ impl TrackChain {
         if input.source != want {
             *input = In { source: want.clone(), ..In::default() };
         }
+        input.release_replaced();
         if want.is_empty() || input.reader.is_some() {
             return;
         }
@@ -509,6 +519,11 @@ pub(super) fn record_take(folder: &std::path::Path, sample_count: usize) -> (Pat
 #[cfg(test)]
 #[path = "engine_recording_tests.rs"]
 mod recording_tests;
+
+/// A capture whose source goes away and returns.
+#[cfg(test)]
+#[path = "engine_capture_tests.rs"]
+mod capture_tests;
 
 /// Drives the steps of one pass with no thread, on a machine of its own, and reads the samples that come out.
 #[cfg(test)]
