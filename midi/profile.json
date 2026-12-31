@@ -33,16 +33,45 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State",
+        "X-State",
+        "X-ParameterList",
+        "X-Blocks",
         "X-Blocks"
       ],
       "parameters": [
         {
+          "path": "inputs/sprockets/mN-N-read-N/source",
+          "group": "input",
+          "kind": "text"
+        },
+        {
+          "path": "inputs/sprockets/mN-N-read-N/state",
+          "group": "input",
+          "kind": "enum",
+          "options": [
+            "null",
+            "connected",
+            "silent",
+            "active"
+          ]
+        },
+        {
+          "path": "inputs/sprockets/mN-N-read-N/level_db",
+          "group": "input",
+          "kind": "number",
+          "min": -120.0,
+          "max": 24.0,
+          "step": 1.0,
+          "unit": "dB"
+        },
+        {
           "path": "sprockets/N/arm",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "sprockets/N/gain",
+          "group": "parameter",
           "kind": "number",
           "min": -20.0,
           "max": 20.0,
@@ -51,26 +80,32 @@
         },
         {
           "path": "sprockets/N/input",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "sprockets/N/scratch",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "sprockets/av",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "sprockets/av_alarm",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "sprockets/capture",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "sprockets/fps",
+          "group": "parameter",
           "kind": "enum",
           "options": [
             "24",
@@ -82,10 +117,12 @@
         },
         {
           "path": "sprockets/in",
+          "group": "parameter",
           "kind": "text"
         },
         {
           "path": "sprockets/out",
+          "group": "parameter",
           "kind": "text"
         }
       ],
