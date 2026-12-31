@@ -179,17 +179,51 @@ A recording is named by its UUID (Universally Unique Identifier), not by its pat
 | The iXML chunk of the file | `FILE_UID`: the UUID (version 7: it starts with the time of the first sample), from the moment the file opens. `WARD_BECK` / `AUDIO_SHA256`: the checksum, from the moment it closes; spaces until then |
 | `<name>.wav.json` | `asset`: `{uuid, audio_sha256}` |
 | `<name>.wav.av.json` | `audio_uuid`, beside `audio_file` |
-| `GET /api/sprockets` | `uuid` and `audio_sha256` (null until the file closes) in each row of `files` |
+| `GET /api/sprockets` | `uuid`, `audio_sha256` and `read_only` (null until the file closes) in each row of `files` |
 
 - The checksum is SHA-256 (Secure Hash Algorithm, 256 bits) of the audio data only. A header edit does not change it.
   The writer thread counts it as it writes, so nothing is read again at the close.
-- `GET /api/sprockets/asset?uuid=<uuid>` gives where the recording is now: `{uuid, files: [{path, audio_sha256}],
-  searched}`. It reads the headers of the WAVE files in the BIN, the default folder, the recent folders and the
+- `GET /api/sprockets/asset?uuid=<uuid>` gives where the recording is now: `{uuid, files: [{path, audio_sha256,
+  read_only, derived_from}], searched}`. It reads the headers of the WAVE files in the BIN, the default folder, the recent folders and the
   Sprockets folder of each drive, eight folders deep. A file moved elsewhere is not found until the BIN goes there.
 - `&check=1` also reads the audio (seconds for a long file) and adds `check: {state, audio_sha256}`: `unchanged`,
   `changed`, `not sealed` (no checksum in the file: still recording, or cut short by a crash) or `unreadable`.
 - A copy has the UUID of its original: `files` gives each of them.
 - A file from before this has no UUID. It opens and plays as before, is named by its path, and is not written to.
+
+### A finished recording is not written to again
+
+| State | On the disk |
+|---|---|
+| Recording | Writable. The writer thread adds audio and corrects the sizes in the header each second |
+| Finished (it has its checksum) | Read-only: the write permission is taken from everyone. The checksum is the last write |
+| Cut short by a crash or a full disk | Writable, no checksum, and left as it is. A repair makes a finished copy |
+
+- You can still rename, move and delete a finished file: only the permission bits of the file change. To write to it,
+  give the permission back (`chmod u+w`).
+- A disk without permission bits (an exFAT card, some network drives) cannot do this. The capture goes on. The row of the
+  file has `"read_only": false`, and the TRANSPORT, `error` and the log say `finished but not read-only: …`.
+- Files from before this keep their permissions. The sidecars stay writable: they are descriptions, not audio.
+- A file is never recorded over another one. When the name is taken (two Taps that record to one network folder), the new
+  file is `<name> (2).wav`.
+
+A change of audio is a new file beside the recording, read-only too, with a UUID and a checksum of its own:
+
+```sh
+curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "export", "first_sample": 48000, "end_sample": 96000, "gain_db": -3, "fade_in_samples": 480, "fade_out_samples": 480}'
+curl -s localhost:8467/api/sprockets/asset -d '{"uuid": "<uuid>", "make": "repair"}'
+```
+
+- `export` writes `<name> export.wav`: the part from `first_sample` up to `end_sample` (default: all), with the gain
+  (−120 … 40 dB) and straight fades. It refuses a source that is not finished or whose audio has changed.
+  `clipped_samples` counts the samples that the gain made too loud; they are held at full scale.
+- `repair` writes `<name> repair.wav` from a take that was cut short: all the audio to the end of the file, with a
+  correct header. It refuses a file that changed in the last 10 seconds: it can still be recording.
+- The answer is `{uuid, path, audio_sha256, read_only, not_read_only, clipped_samples, derived_from}`. It comes when the
+  file is written (seconds for a long one).
+- The new file names its source by the UUID: `HISTORY` / `PARENT_UID` in the iXML chunk, with the recipe in `WARD_BECK` /
+  `RECIPE`, and `derived_from: {uuid, audio_sha256, file, recipe}` in its sidecar. `GET /api/sprockets/asset` gives
+  `derived_from` and `read_only` for each file.
 
 The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) does the work (`rust/`, `GET` /
 `POST /api/sprockets`). Rest the pointer on a control to see its API call. The bucket polls and draws only while it is
@@ -254,6 +288,7 @@ POST /api/sprockets   {track: {n, flow?, ch?: 0 (mono sum) | 1…, gain_db?: -20
 ```
 
 - `GET /api/sprockets/asset?uuid=<uuid>[&check=1]` finds a recording. See [The identity of a recording](#the-identity-of-a-recording).
+- `POST /api/sprockets/asset` makes a new file from a recording. See [A finished recording is not written to again](#a-finished-recording-is-not-written-to-again).
 - `n` is the number of a track, 1 … the number of tracks (8 at the start, max. 64).
 - `{follow_mix: bool}` is also a POST field, and `GET` gives `follow_mix` (default `true`). See [Follow mix](#follow-mix).
 - `GET /api/mixmanifest` gives `{masters, anc}`: each master with its sources, and the ANC (ancillary) data.

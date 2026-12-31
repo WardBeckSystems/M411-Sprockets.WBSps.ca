@@ -32,6 +32,7 @@ impl Plugin for SprocketsPlugin {
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
             "/api/sprockets" => Some(loads_object(body).and_then(|changes| crate::post(&changes)).map(|reply| json_reply(&reply))),
+            "/api/sprockets/asset" => Some(loads_object(body).and_then(|request| crate::derive(&request)).map(|reply| json_reply(&reply))),
             _ => None,
         }
     }
@@ -173,6 +174,16 @@ mod tests {
         let hop = super::hop(crate::FLOW).unwrap();
         assert!(!hop.inputs.contains(&input), "the track taken: its flow is gone");
         assert!(!hop.steps.iter().any(|step| step.contains("M411 track 1 ")), "{:?}", hop.steps);
+    }
+
+    /// The route makes a new file only from a recording that is named; the work itself is tested in derive_tests.rs.
+    #[test]
+    fn the_asset_route_refuses_a_request_with_no_recording() {
+        use wbs_plugin::Plugin;
+        for body in ["{}", r#"{"uuid": "../take.wav", "make": "export"}"#, r#"{"uuid": "00000000-0000-0000-0000-000000000000", "make": "overwrite"}"#] {
+            assert!(super::SprocketsPlugin.post("/api/sprockets/asset", body).unwrap().is_err(), "{body}");
+        }
+        assert!(super::SprocketsPlugin.post("/api/sprockets/other", "{}").is_none());
     }
 
     #[test]

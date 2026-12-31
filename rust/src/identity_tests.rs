@@ -31,12 +31,18 @@ fn checked(identifier: Uuid, folder: &Path) -> Value {
     asset(&identifier.to_string(), true, &[folder.to_path_buf()]).unwrap()["files"][0]["check"].clone()
 }
 
+/// Puts another file with `bytes` in the place of the file at `path`. Why: a finished take refuses writing.
+fn replace(path: &Path, bytes: Vec<u8>) {
+    std::fs::remove_file(path).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
+
 /// Changes one byte of the file at `path`, `offset` bytes from the first `mark` in it.
 fn change_byte(path: &Path, mark: &[u8], offset: usize) {
     let mut bytes = std::fs::read(path).unwrap();
     let at = bytes.windows(mark.len()).position(|window| window == mark).unwrap() + offset;
     bytes[at] ^= 1;
-    std::fs::write(path, bytes).unwrap();
+    replace(path, bytes);
 }
 
 /// Writes a file as SPROCKETS made it before the identifiers: the same file with no `FILE_UID` and no checksum.
@@ -105,7 +111,7 @@ fn a_header_edit_leaves_the_checksum_and_a_changed_sample_does_not() {
     // A tool that adds a chunk after the audio.
     let mut bytes = std::fs::read(&wave).unwrap();
     bytes.extend(b"note\x04\0\0\0abcd");
-    std::fs::write(&wave, bytes).unwrap();
+    replace(&wave, bytes);
     assert_eq!(checked(identifier, &folder.0), before);
     assert_eq!(before["state"], json!("unchanged"));
     change_byte(&wave, b"data", 100);

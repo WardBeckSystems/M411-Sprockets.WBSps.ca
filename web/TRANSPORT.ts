@@ -46,7 +46,7 @@ const over = (className: string, left: number, top: number, right: number, botto
 
 /** Gives the face of the TRANSPORT: its panel, with the timecode, the IN / OUT fields, the next cut and the newest files over it. */
 export function transportFace(state: Sprockets, on: boolean): string {
-  const files = state.files.slice(0, 4).map((file) => `<li class="${file.open ? 'lb-open' : ''}" title="${escapeMarkup(`${file.path} · ${file.tracks} tracks · ${file.seconds} s${file.uuid ? ` · ${file.uuid}` : ''}`)}">${escapeMarkup(base(file.path).replace(/\.wav$/, ''))}</li>`).join('');
+  const files = state.files.slice(0, 4).map((file) => `<li class="${file.open ? 'lb-open' : ''}" title="${escapeMarkup(`${file.path} · ${file.tracks} tracks · ${file.seconds} s${file.uuid ? ` · ${file.uuid}` : ''}${file.read_only ? ' · read-only' : ''}`)}">${escapeMarkup(base(file.path).replace(/\.wav$/, ''))}</li>`).join('');
   // The alarms of the A/V take and a refused key come first: the newest files are under them.
   const troubles = [sprockets.refusal(), ...(state.av?.alarms ?? []), state.error].filter(Boolean)
     .map((text) => `<li class="lb-err" title="${escapeMarkup(text)}">${escapeMarkup(text)}</li>`).join('');

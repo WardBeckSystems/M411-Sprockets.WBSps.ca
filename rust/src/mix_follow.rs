@@ -105,7 +105,7 @@ fn sidecar_path(path: &Path) -> PathBuf {
     text.into()
 }
 
-/// Puts the checksum of the closed file at `path` in its sidecar. Why: `seal` of the writer thread calls it. A sidecar
+/// Puts the checksum of the closed file at `path` in its sidecar. Why: the writer thread calls it at the close. A sidecar
 /// that is gone, or that is of another recording, stays as it is: the file itself has the checksum too.
 pub(super) fn seal_sidecar(path: &Path, identifier: &Uuid, checksum: &str) {
     let sidecar = sidecar_path(path);
@@ -122,11 +122,9 @@ pub(super) fn seal_sidecar(path: &Path, identifier: &Uuid, checksum: &str) {
     }
 }
 
-/// Writes the sidecar of the file at `path` beside it (`<name>.wav.json`). Why: `open_file` calls it when a file opens. A failure is told in the log only.
+/// Writes the sidecar of the file at `path` beside it (`<name>.wav.json`). Why: the writer thread calls it when a file opens, and derive.rs for each file it makes. A failure is told in the log only.
 pub(super) fn write_sidecar(path: &Path, sidecar_json: &Value) {
     let sidecar = sidecar_path(path);
-    // The first file of a day: the writer thread has not made the day folder yet.
-    let _ = path.parent().map(std::fs::create_dir_all);
     if let Err(error) = std::fs::write(&sidecar, serde_json::to_string_pretty(sidecar_json).unwrap_or_default()) {
         wbs_log::warn("sprockets", &format!("could not write the sidecar {}: {error}", sidecar.display()));
     }

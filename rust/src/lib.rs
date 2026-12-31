@@ -29,6 +29,7 @@
 //! ```text
 //! GET  /api/sprockets   all: tracks, transport, timecode, NTP lock, files, meters, free disk
 //! GET  /api/sprockets/asset?uuid=<uuid>[&check=1]   where a recording is now, whatever its name (identity.rs)
+//! POST /api/sprockets/asset   {uuid, make: "export" | "repair", …}   a new file made from a recording (derive.rs)
 //! POST /api/sprockets   {av: true | false} (audio and video on one frame boundary, av_record.rs) ·
 //!                       {track: {n: 1…, flow?, `ch`?: 0 (mono sum) | 1…, gain_db?: -20…20, lo_db?, hi_db?, gap_db?, scratch?, arm?}} ·
 //!                       {tracks: 1…64} · {input: flow} · {film: {offset_perfs}} ·
@@ -42,17 +43,19 @@
 //!
 //! This file holds the state, the status, the POST changes and the start. The other jobs are in their own files:
 //! timecode.rs (timecode and the clock), dsp.rs (SCRATCH and the equaliser trims), broadcast_wave.rs (the Broadcast WAVE header and the
-//! writer thread), engine.rs (the audio thread), identity.rs (the identifier and the checksum of a recording), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
+//! writer thread), engine.rs (the audio thread), identity.rs (the identifier and the checksum of a recording), protection.rs (a finished file is read-only), derive.rs (a change is a new file), av_record.rs (the A/V record key), folders.rs (where the bin goes), store.rs (sprockets.json) and
 //! plugin.rs (the Tap host). The Tap host uses this crate through `plug`.
 
 mod av_record;
 mod broadcast_wave;
+mod derive;
 mod dsp;
 mod engine;
 mod folders;
 mod identity;
 mod mix_follow;
 mod plugin;
+mod protection;
 mod store;
 mod timecode;
 pub use broadcast_wave::{broadcast_wave_header, WaveHeader};
@@ -132,6 +135,8 @@ struct FileRow {
     identifier: uuid::Uuid,
     /// The checksum of the audio. None until the writer thread has closed the file.
     audio_checksum: Option<String>,
+    /// The closed file refuses writing. None until then; false: the disk does not keep the permission.
+    read_only: Option<bool>,
     path: String,
     timecode: String,
     tracks: usize,
@@ -346,7 +351,7 @@ impl Sprockets {
             "folders": folder_choices(&self.folder, &self.recent, &drive_folders()),
             "free_bytes": free,
             "free_hours": free.map(|free_space| ((free_space / bytes_per_second) as f64 / 3600.0 * 10.0).round() / 10.0),
-            "files": self.files.iter().map(|file| json!({"path": file.path, "uuid": file.identifier.to_string(), "audio_sha256": file.audio_checksum, "tc": file.timecode, "tracks": file.tracks, "seconds": (file.samples as f64 / RATE_SAMPLES as f64).round(), "open": file.open})).collect::<Vec<_>>(),
+            "files": self.files.iter().map(|file| json!({"path": file.path, "uuid": file.identifier.to_string(), "audio_sha256": file.audio_checksum, "read_only": file.read_only, "tc": file.timecode, "tracks": file.tracks, "seconds": (file.samples as f64 / RATE_SAMPLES as f64).round(), "open": file.open})).collect::<Vec<_>>(),
             "flow": FLOW,
             "film": self.film.json(&self.frame_rate),
             "error": self.errors.join("; "),
@@ -367,13 +372,23 @@ pub fn status() -> Value {
 /// Why: a reference holds the UUID (Universally Unique Identifier), and this gives the path of today.
 pub fn asset(query: &str) -> Result<Value, String> {
     let value = |key: &str| wbs_plugin::reply::query_value(query, key).unwrap_or_default();
+    identity::asset(&value("uuid"), value("check") == "1", &searched_folders())
+}
+
+/// Makes a new file from a recording (POST /api/sprockets/asset): an export with a recipe, or a repaired copy. The
+/// recording itself is only read.
+pub fn derive(request: &Map<String, Value>) -> Result<Value, String> {
+    derive::make(request, &searched_folders())
+}
+
+/// Gives every folder that the bin can be. Recordings are looked for there.
+fn searched_folders() -> Vec<PathBuf> {
     // The state is let go before the disks are read: the audio thread needs it.
     let (folder, recent) = {
         let sprockets = lock(state());
         (sprockets.folder.clone(), sprockets.recent.clone())
     };
-    let folders: Vec<PathBuf> = folder_choices(&folder, &recent, &drive_folders()).into_iter().map(PathBuf::from).collect();
-    identity::asset(&value("uuid"), value("check") == "1", &folders)
+    folder_choices(&folder, &recent, &drive_folders()).into_iter().map(PathBuf::from).collect()
 }
 
 /// Gives the devices of SPROCKETS (GET /api/plugins): one M411 for each track, the recorder (the transport and the flow

@@ -80,7 +80,8 @@ struct Recording {
     id: u64,
     tracks: Vec<usize>,
     end: Option<u64>,
-    path: String,
+    /// Finds its row in `files`. Why not the path: the writer thread can give the file another name.
+    identifier: uuid::Uuid,
     buffer: Vec<u8>,
 }
 
@@ -108,12 +109,12 @@ fn open_file(sprockets: &mut Sprockets, commands: &Sender<Command>, id: u64, sta
     }
     let identifier = new_identifier(start_sample);
     let header = broadcast_wave_header(&names, samples_of_day, &date, &timecode, RECORD_FRAME_RATE, &identifier);
-    super::mix_follow::write_sidecar(&path, &super::mix_follow::sidecar(sprockets, &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), &timecode, start_sample, &tracks, &identifier));
-    let _ = commands.send(Command::Open { id, identifier, path: path.clone(), header });
-    let path_text = path.to_string_lossy().into_owned();
-    sprockets.files.push_front(FileRow { identifier, audio_checksum: None, path: path_text.clone(), timecode, tracks: tracks.len(), samples: 0, open: true });
+    // The writer thread puts the sidecar on the disk.
+    let sidecar = super::mix_follow::sidecar(sprockets, &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), &timecode, start_sample, &tracks, &identifier);
+    sprockets.files.push_front(FileRow { identifier, audio_checksum: None, read_only: None, path: path.to_string_lossy().into_owned(), timecode, tracks: tracks.len(), samples: 0, open: true });
     sprockets.files.truncate(12);
-    Recording { id, tracks, end: None, path: path_text, buffer: Vec::new() }
+    let _ = commands.send(Command::Open { id, identifier, path, header, sidecar });
+    Recording { id, tracks, end: None, identifier, buffer: Vec::new() }
 }
 
 /// Sends the last data of a file, closes it and marks its row closed.
@@ -122,7 +123,7 @@ fn close_file(sprockets: &mut Sprockets, commands: &Sender<Command>, recording: 
         let _ = commands.send(Command::Data { id: recording.id, bytes: std::mem::take(&mut recording.buffer) });
     }
     let _ = commands.send(Command::Close { id: recording.id });
-    if let Some(file) = sprockets.files.iter_mut().find(|file| file.path == recording.path) {
+    if let Some(file) = sprockets.files.iter_mut().find(|file| file.identifier == recording.identifier) {
         file.open = false;
     }
 }
@@ -311,7 +312,7 @@ impl Takes {
     fn send(&mut self, sprockets: &mut Sprockets) {
         for recording in [self.current.as_mut(), self.tail.as_mut()].into_iter().flatten() {
             let frames = (recording.buffer.len() / (3 * recording.tracks.len().max(1))) as u64;
-            if let Some(file) = sprockets.files.iter_mut().find(|file| file.path == recording.path) {
+            if let Some(file) = sprockets.files.iter_mut().find(|file| file.identifier == recording.identifier) {
                 file.samples += frames;
             }
             if !recording.buffer.is_empty() {

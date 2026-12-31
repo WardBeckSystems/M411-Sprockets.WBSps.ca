@@ -10,9 +10,10 @@
 //!   it writes and stores it when the file closes. A file without one was not closed, or is older than this.
 //! - A copy of a file has the same UUID: `find` gives every copy.
 //!
-//! Nothing here writes to a finished file. Nothing here runs on the audio thread but `new_identifier`, which only
+//! Nothing here writes to a file. Nothing here runs on the audio thread but `new_identifier`, which only
 //! takes random bits.
 
+use super::protection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -26,6 +27,11 @@ pub(super) const CHECKSUM_LENGTH: usize = 64;
 pub(super) const IDENTIFIER_ELEMENT: &str = "FILE_UID";
 /// The iXML element of the checksum, inside the vendor object `WARD_BECK`.
 pub(super) const CHECKSUM_ELEMENT: &str = "AUDIO_SHA256";
+/// The iXML element of the UUID of the recording that a file was made from, inside the object `HISTORY`. Why: the iXML
+/// specification has it for the file that this one comes from.
+pub(super) const SOURCE_ELEMENT: &str = "PARENT_UID";
+/// The iXML element of what was done to the source, inside the vendor object `WARD_BECK`.
+pub(super) const RECIPE_ELEMENT: &str = "RECIPE";
 /// The most folders inside each other that `find` goes down.
 const MOST_DEPTH: usize = 8;
 /// The longest iXML chunk that is read. Why: a damaged size must not fill the memory.
@@ -51,9 +57,42 @@ pub struct WaveIdentity {
     pub identifier: Option<Uuid>,
     /// The checksum stored when the file closed. None: not closed, or an older file.
     pub stored_checksum: Option<String>,
+    /// The recording that this file was made from (derive.rs). None: a capture.
+    pub source: Option<Uuid>,
     /// The first byte of the audio, and its length in bytes.
     audio_start: u64,
     audio_length: u64,
+}
+
+/// All that a new file made from this one needs: its identity, its format, its place in the day and its tracks.
+pub(super) struct WaveDetails {
+    pub identity: WaveIdentity,
+    /// The first 16 bytes of the format chunk.
+    pub format: Vec<u8>,
+    /// The date in the bext chunk, and the samples from midnight to the first one.
+    pub date: String,
+    pub samples_of_day: u64,
+    pub track_names: Vec<String>,
+    /// The bytes in one sample of every track, and those from the start of the audio to the end of the file.
+    pub frame_size: u64,
+    pub bytes_to_end: u64,
+}
+
+impl WaveDetails {
+    pub fn audio_start(&self) -> u64 { self.identity.audio_start }
+    pub fn audio_length(&self) -> u64 { self.identity.audio_length }
+}
+
+/// Gives the names of the tracks in `xml`.
+fn track_names(xml: &str) -> Vec<String> {
+    xml.split("<TRACK>").skip(1).map(|track| element(track, "NAME").unwrap_or_default().replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")).collect()
+}
+
+/// Gives the date and the samples since midnight in the bext chunk (EBU (European Broadcasting Union) Tech 3285).
+fn origination(bext: &[u8]) -> (String, u64) {
+    let date = bext.get(320..330).map(|text| String::from_utf8_lossy(text).trim_end_matches('\0').to_string()).unwrap_or_default();
+    let samples = bext.get(338..346).and_then(|bytes| bytes.try_into().ok()).map_or(0, u64::from_le_bytes);
+    (date, samples)
 }
 
 /// Gives the text of the first element `name` of `xml`.
@@ -82,6 +121,11 @@ fn audio_length(size: u64, audio_start: u64, file_length: u64, frame_size: u64) 
 
 /// Reads the identity of the Broadcast WAVE file at `path`. It reads the chunk headers and the iXML, not the audio.
 pub fn read_identity(path: &Path) -> Result<WaveIdentity, String> {
+    read_details(path).map(|details| details.identity)
+}
+
+/// Reads the headers of the Broadcast WAVE file at `path`.
+pub(super) fn read_details(path: &Path) -> Result<WaveDetails, String> {
     let fail = |error: std::io::Error| format!("{}: {error}", path.display());
     let file = File::open(path).map_err(fail)?;
     let file_length = file.metadata().map_err(fail)?.len();
@@ -92,14 +136,18 @@ pub fn read_identity(path: &Path) -> Result<WaveIdentity, String> {
         return Err(format!("{}: not a WAVE file", path.display()));
     }
     let (mut position, mut frame_size, mut audio, mut xml) = (12u64, 1u64, None, None);
+    let (mut format, mut bext) = (Vec::new(), Vec::new());
     while let Some((name, size)) = chunk_header(&mut file) {
         let start = position + 8;
         let mut length = size;
         match &name {
             b"fmt " => {
-                let mut format = Vec::new();
+                format.clear();
                 file.by_ref().take(size.min(16)).read_to_end(&mut format).map_err(fail)?;
                 frame_size = format.get(12..14).map_or(1, |bytes| u64::from(u16::from_le_bytes([bytes[0], bytes[1]])));
+            }
+            b"bext" if bext.is_empty() => {
+                file.by_ref().take(size.min(602)).read_to_end(&mut bext).map_err(fail)?;
             }
             b"data" if audio.is_none() => {
                 length = audio_length(size, start, file_length, frame_size);
@@ -117,20 +165,29 @@ pub fn read_identity(path: &Path) -> Result<WaveIdentity, String> {
     }
     let (audio_start, audio_length) = audio.ok_or_else(|| format!("{}: no audio in the file", path.display()))?;
     let xml = xml.unwrap_or_default();
-    Ok(WaveIdentity {
-        identifier: element(&xml, IDENTIFIER_ELEMENT).and_then(|text| Uuid::parse_str(text).ok()),
+    let identifier_in = |name: &str| element(&xml, name).and_then(|text| Uuid::parse_str(text).ok());
+    let identity = WaveIdentity {
+        identifier: identifier_in(IDENTIFIER_ELEMENT),
         stored_checksum: element(&xml, CHECKSUM_ELEMENT).filter(|text| text.len() == CHECKSUM_LENGTH).map(str::to_ascii_lowercase),
+        source: identifier_in(SOURCE_ELEMENT),
         audio_start,
         audio_length,
-    })
+    };
+    let (date, samples_of_day) = origination(&bext);
+    Ok(WaveDetails { identity, format, date, samples_of_day, track_names: track_names(&xml), frame_size, bytes_to_end: file_length.saturating_sub(audio_start) })
 }
 
 /// Reads all the audio of the file at `path` and gives its checksum. It takes seconds for a long file.
 pub fn audio_checksum(path: &Path, identity: &WaveIdentity) -> Result<String, String> {
+    checksum_of(path, identity.audio_start, identity.audio_length)
+}
+
+/// Gives the checksum of `length` bytes of the file at `path`, from byte `start`.
+pub(super) fn checksum_of(path: &Path, start: u64, length: u64) -> Result<String, String> {
     let fail = |error: std::io::Error| format!("{}: {error}", path.display());
     let mut file = File::open(path).map_err(fail)?;
-    file.seek(SeekFrom::Start(identity.audio_start)).map_err(fail)?;
-    let mut audio = file.take(identity.audio_length);
+    file.seek(SeekFrom::Start(start)).map_err(fail)?;
+    let mut audio = file.take(length);
     let (mut checksum, mut bytes) = (Sha256::new(), vec![0u8; READ_SIZE]);
     loop {
         match audio.read(&mut bytes).map_err(fail)? {
@@ -184,7 +241,7 @@ pub(super) fn asset(uuid_text: &str, check: bool, folders: &[PathBuf]) -> Result
         .iter()
         .filter_map(|path| {
             let identity = read_identity(path).ok()?;
-            let mut file = json!({"path": path.to_string_lossy(), "audio_sha256": identity.stored_checksum});
+            let mut file = json!({"path": path.to_string_lossy(), "audio_sha256": identity.stored_checksum, "read_only": protection::is_read_only(path), "derived_from": identity.source.map(|source| source.to_string())});
             if check {
                 file["check"] = verify(path, &identity);
             }

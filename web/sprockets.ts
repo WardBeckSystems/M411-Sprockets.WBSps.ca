@@ -23,9 +23,10 @@ import type { Film } from './FILM';
 
 /**
  * One row of the files list in the status. `uuid` (Universally Unique Identifier) names the recording whatever its file is
- * called; `audio_sha256` is the checksum of its audio, null until it closes. A Tap older than them gives neither.
+ * called; `audio_sha256` is the checksum of its audio, null until it closes; `read_only` is true when the
+ * finished file refuses writing, false when its disk does not keep the permission. An older Tap gives none of them.
  */
-export interface LbFile { path: string; uuid?: string; audio_sha256?: string | null; tc: string; tracks: number; seconds: number; open: boolean }
+export interface LbFile { path: string; uuid?: string; audio_sha256?: string | null; read_only?: boolean | null; tc: string; tracks: number; seconds: number; open: boolean }
 /** The `av` part of the GET /api/sprockets reply: the take of the A/V record key (audio and video on one frame boundary). */
 export interface AvTake { running: boolean; phase: 'idle' | 'waiting' | 'recording' | 'stopping' | 'done'; alarm: boolean; alarms: string[] }
 

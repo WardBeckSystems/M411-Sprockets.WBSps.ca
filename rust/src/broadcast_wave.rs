@@ -2,10 +2,13 @@
 //! The Broadcast WAVE files of SPROCKETS: the file header and the writer thread.
 //!
 //! Why a separate file: the file format and the disk work are one job, away from the audio thread. engine.rs sends
-//! the `Cmd`s, and lib.rs starts the writer. lib.rs re-exports `bwf_header`.
+//! the commands, and lib.rs starts the writer. derive.rs writes its new files through the same `WaveWriter`, so every
+//! file gets its checksum and is made read-only in one place (`WaveWriter::close`).
 
-use super::identity::{checksum_text, CHECKSUM_ELEMENT, CHECKSUM_LENGTH, IDENTIFIER_ELEMENT};
-use super::{lock, mix_follow, state, RATE};
+use super::identity::{checksum_text, CHECKSUM_ELEMENT, CHECKSUM_LENGTH, IDENTIFIER_ELEMENT, RECIPE_ELEMENT, SOURCE_ELEMENT};
+use super::protection::{make_read_only, NOT_READ_ONLY};
+use super::{lock, mix_follow, state, FileRow, RATE};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -25,13 +28,33 @@ pub struct WaveHeader {
     pub checksum_at: u64,
 }
 
+/// The recording that a new file is made from, and what was done to it. Why: a change of audio is a new file, and the new
+/// file says where it comes from.
+pub(super) struct Origin {
+    pub identifier: Uuid,
+    pub file_name: String,
+    /// What was done, as JSON (JavaScript Object Notation).
+    pub recipe: String,
+}
+
+/// Writes text so that it can stand in XML (Extensible Markup Language).
+fn escape_xml(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// Gives the header of a file that a capture makes. See `header_of`.
+pub fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid) -> WaveHeader {
+    header_of(tracks, samples_of_day, date, timecode, frame_rate, identifier, None)
+}
+
 /// Gives the header of a file: RIFF/WAVE, bext (602 bytes + coding history), the format chunk (PCM (Pulse-Code
 /// Modulation), or EXTENSIBLE above two
 /// channels), iXML, then the header of the data chunk.
 ///
 /// Why: the bext TimeReference and the iXML put the timecode, the track names and the UUID (Universally Unique
-/// Identifier) in the file, so they go where the file goes.
-pub fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid) -> WaveHeader {
+/// Identifier) in the file, so they go where the file goes. A file made from another one has the UUID and the name of its
+/// source in the iXML object `HISTORY`.
+pub(super) fn header_of(tracks: &[String], samples_of_day: u64, date: &str, timecode: &str, frame_rate: &str, identifier: &Uuid, origin: Option<&Origin>) -> WaveHeader {
     let channel_count = tracks.len().max(1) as u16;
     let mut header = Vec::new();
     header.extend_from_slice(b"RIFF\0\0\0\0WAVE");
@@ -71,10 +94,13 @@ pub fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str,
         header.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
     }
     // iXML: the names of the tracks and the timecode.
-    let escape_xml = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let (rate, flag) = match frame_rate { "24" => ("24/1", "NDF"), "25" => ("25/1", "NDF"), "29.97" => ("30000/1001", "DF"), "100" => ("100/1", "NDF"), _ => ("30/1", "NDF") };
     let track_list: String = tracks.iter().enumerate().map(|(track_index, track)| format!("<TRACK><CHANNEL_INDEX>{0}</CHANNEL_INDEX><INTERLEAVE_INDEX>{0}</INTERLEAVE_INDEX><NAME>{1}</NAME></TRACK>", track_index + 1, escape_xml(track))).collect();
-    let mut xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><BWFXML><IXML_VERSION>1.61</IXML_VERSION><PROJECT>WBS SPROCKETS</PROJECT><TAPE>{date}</TAPE><{IDENTIFIER_ELEMENT}>{identifier}</{IDENTIFIER_ELEMENT}><SPEED><MASTER_SPEED>{rate}</MASTER_SPEED><CURRENT_SPEED>{rate}</CURRENT_SPEED><TIMECODE_RATE>{rate}</TIMECODE_RATE><TIMECODE_FLAG>{flag}</TIMECODE_FLAG><FILE_SAMPLE_RATE>{RATE}</FILE_SAMPLE_RATE><AUDIO_BIT_DEPTH>24</AUDIO_BIT_DEPTH><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO><TIMESTAMP_SAMPLE_RATE>{RATE}</TIMESTAMP_SAMPLE_RATE></SPEED><TRACK_LIST><TRACK_COUNT>{}</TRACK_COUNT>{track_list}</TRACK_LIST><WARD_BECK><{CHECKSUM_ELEMENT}>", samples_of_day >> 32, samples_of_day & 0xFFFF_FFFF, tracks.len()).into_bytes();
+    let (history, recipe) = origin.map_or_else(Default::default, |origin| (
+        format!("<HISTORY><{SOURCE_ELEMENT}>{}</{SOURCE_ELEMENT}><PARENT_FILENAME>{}</PARENT_FILENAME></HISTORY>", origin.identifier, escape_xml(&origin.file_name)),
+        format!("<{RECIPE_ELEMENT}>{}</{RECIPE_ELEMENT}>", escape_xml(&origin.recipe)),
+    ));
+    let mut xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><BWFXML><IXML_VERSION>1.61</IXML_VERSION><PROJECT>WBS SPROCKETS</PROJECT><TAPE>{date}</TAPE><{IDENTIFIER_ELEMENT}>{identifier}</{IDENTIFIER_ELEMENT}><SPEED><MASTER_SPEED>{rate}</MASTER_SPEED><CURRENT_SPEED>{rate}</CURRENT_SPEED><TIMECODE_RATE>{rate}</TIMECODE_RATE><TIMECODE_FLAG>{flag}</TIMECODE_FLAG><FILE_SAMPLE_RATE>{RATE}</FILE_SAMPLE_RATE><AUDIO_BIT_DEPTH>24</AUDIO_BIT_DEPTH><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_HI><TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO>{}</TIMESTAMP_SAMPLES_SINCE_MIDNIGHT_LO><TIMESTAMP_SAMPLE_RATE>{RATE}</TIMESTAMP_SAMPLE_RATE></SPEED><TRACK_LIST><TRACK_COUNT>{}</TRACK_COUNT>{track_list}</TRACK_LIST>{history}<WARD_BECK>{recipe}<{CHECKSUM_ELEMENT}>", samples_of_day >> 32, samples_of_day & 0xFFFF_FFFF, tracks.len()).into_bytes();
     let checksum_in_xml = xml.len() as u64;
     xml.extend_from_slice(&[b' '; CHECKSUM_LENGTH]);
     xml.extend_from_slice(format!("</{CHECKSUM_ELEMENT}></WARD_BECK></BWFXML>").as_bytes());
@@ -88,103 +114,185 @@ pub fn broadcast_wave_header(tracks: &[String], samples_of_day: u64, date: &str,
     WaveHeader { bytes: header, size_at, checksum_at }
 }
 
-/// A command from the audio thread to the writer thread.
+/// A command from the audio thread to the writer thread. `sidecar` goes beside the new file.
 pub(super) enum Command {
-    Open { id: u64, identifier: Uuid, path: PathBuf, header: WaveHeader },
+    Open { id: u64, identifier: Uuid, path: PathBuf, header: WaveHeader, sidecar: Value },
     Data { id: u64, bytes: Vec<u8> },
     Close { id: u64 },
 }
 
-/// A file that the writer thread has open.
-struct Open {
+/// The most names that are tried for a new file when its name is taken.
+const MOST_NAMES: usize = 1000;
+
+/// A WAVE file that is being written. Until `close` it can be written; after that nothing here writes to it again.
+pub(super) struct WaveWriter {
     file: BufWriter<File>,
-    identifier: Uuid,
+    /// Where the file is. It is not the path asked for when that name was taken.
+    pub path: PathBuf,
     size_at: u64,
     checksum_at: u64,
     data: u64,
     /// The checksum of the audio written until now. Why: at the close nothing has to be read again.
     checksum: Sha256,
     synced: Instant,
-    path: PathBuf,
 }
 
-/// Puts the finished checksum in the closed file, in its sidecar and in the status.
-fn seal(mut open_file: Open) -> std::io::Result<()> {
-    let checksum = checksum_text(open_file.checksum);
-    open_file.file.seek(SeekFrom::Start(open_file.checksum_at))?;
-    open_file.file.write_all(checksum.as_bytes())?;
-    open_file.file.flush()?;
-    mix_follow::seal_sidecar(&open_file.path, &open_file.identifier, &checksum);
-    if let Some(row) = lock(state()).files.iter_mut().find(|row| row.identifier == open_file.identifier) {
-        row.audio_checksum = Some(checksum);
+/// What `WaveWriter::close` gives: the checksum of the audio, and why the file is not read-only (None: it is).
+pub(super) struct Closed {
+    pub checksum: String,
+    pub not_read_only: Option<String>,
+}
+
+impl WaveWriter {
+    /// Makes a new file at `path` and writes its header through to the disk file. When the name is taken, the new file is
+    /// `<name> (2).wav`, `<name> (3).wav` …
+    ///
+    /// Why at once: a crash in the first second must leave the UUID in the file. Why a new name: a file that exists is
+    /// never emptied. Two Taps that record to one network folder cut at the same second and ask for the same name.
+    pub fn create(path: &Path, header: &WaveHeader) -> std::io::Result<WaveWriter> {
+        path.parent().map(std::fs::create_dir_all).unwrap_or(Ok(()))?;
+        let (file, path) = WaveWriter::new_file(path)?;
+        let mut file = BufWriter::with_capacity(1 << 20, file);
+        file.write_all(&header.bytes)?;
+        file.flush()?;
+        Ok(WaveWriter { file, path, size_at: header.size_at, checksum_at: header.checksum_at, data: 0, checksum: Sha256::new(), synced: Instant::now() })
     }
-    Ok(())
-}
 
-/// Makes the file at `path` and writes its header through to the disk file. Why at once: a crash in the first second
-/// must leave the UUID in the file.
-fn create(path: &Path, header: &[u8]) -> std::io::Result<BufWriter<File>> {
-    path.parent().map(std::fs::create_dir_all).unwrap_or(Ok(()))?;
-    let mut file = BufWriter::with_capacity(1 << 20, File::create(path)?);
-    file.write_all(header)?;
-    file.flush()?;
-    Ok(file)
-}
+    /// Makes the first file that does not exist yet of `path`, `<name> (2).wav` …
+    fn new_file(path: &Path) -> std::io::Result<(File, PathBuf)> {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let mut candidate = path.to_path_buf();
+        for number in 2..=MOST_NAMES {
+            match File::create_new(&candidate) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => candidate = path.with_file_name(format!("{stem} ({number}).wav")),
+                result => return result.map(|file| (file, candidate)),
+            }
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    }
 
-/// The writer thread: it opens, writes and closes the files away from the audio. It corrects the sizes each second.
-///
-/// Why: a file that a crash cuts short still opens. Errors go to the log and to the `error` of the status.
-pub(super) fn writer(commands: Receiver<Command>) {
-    let mut open: Vec<(u64, Open)> = Vec::new();
-    let fix = |open_file: &mut Open| -> std::io::Result<()> {
-        open_file.file.flush()?;
-        let file = open_file.file.get_mut();
+    /// Adds audio. It corrects the sizes in the header each second. Why: a file that a crash cuts short still opens.
+    pub fn write(&mut self, audio: &[u8]) -> std::io::Result<()> {
+        self.file.write_all(audio)?;
+        self.data += audio.len() as u64;
+        self.checksum.update(audio);
+        if self.synced.elapsed() >= Duration::from_secs(1) {
+            self.synced = Instant::now();
+            self.fix_sizes()?;
+        }
+        Ok(())
+    }
+
+    /// Writes the sizes of the file and of its audio in the header.
+    fn fix_sizes(&mut self) -> std::io::Result<()> {
+        self.file.flush()?;
+        let file = self.file.get_mut();
         let end = file.stream_position()?;
         file.seek(SeekFrom::Start(4))?;
         file.write_all(&((end - 8).min(u32::MAX as u64) as u32).to_le_bytes())?;
-        file.seek(SeekFrom::Start(open_file.size_at))?;
-        file.write_all(&(open_file.data.min(u32::MAX as u64) as u32).to_le_bytes())?;
+        file.seek(SeekFrom::Start(self.size_at))?;
+        file.write_all(&(self.data.min(u32::MAX as u64) as u32).to_le_bytes())?;
         file.seek(SeekFrom::Start(end))?;
         Ok(())
-    };
-    let fail = |what: &str, path: &PathBuf, error: std::io::Error| {
+    }
+
+    /// Finishes the file: the padding byte, the sizes, the checksum, then read-only. Why last: every write is before it.
+    pub fn close(mut self) -> std::io::Result<Closed> {
+        if self.data % 2 == 1 {
+            self.file.write_all(&[0])?;
+        }
+        self.fix_sizes()?;
+        let checksum = checksum_text(self.checksum);
+        self.file.seek(SeekFrom::Start(self.checksum_at))?;
+        self.file.write_all(checksum.as_bytes())?;
+        self.file.flush()?;
+        Ok(Closed { checksum, not_read_only: make_read_only(self.file.get_ref()).err() })
+    }
+}
+
+/// Changes the row of recording `identifier` in the status, if it still has one.
+fn change_row(identifier: &Uuid, change: impl FnOnce(&mut FileRow)) {
+    if let Some(row) = lock(state()).files.iter_mut().find(|row| row.identifier == *identifier) {
+        change(row);
+    }
+}
+
+/// Opens the file of a recording with its sidecar. A name that was taken is told in the log and in the status.
+fn open_recording(identifier: &Uuid, path: &Path, header: &WaveHeader, mut sidecar: Value) -> std::io::Result<WaveWriter> {
+    let file = WaveWriter::create(path, header)?;
+    if file.path != path {
+        wbs_log::warn("sprockets", &format!("{} exists and is kept", path.display()));
+        sidecar["file"] = json!(file.path.file_name().map(|name| name.to_string_lossy()));
+        change_row(identifier, |row| row.path = file.path.to_string_lossy().into_owned());
+    }
+    mix_follow::write_sidecar(&file.path, &sidecar);
+    wbs_log::information("sprockets", &format!("capturing {}", file.path.display()));
+    Ok(file)
+}
+
+/// Closes the file of a recording and tells it.
+fn close_recording(identifier: &Uuid, file: WaveWriter) -> std::io::Result<()> {
+    let (path, megabytes) = (file.path.clone(), file.data / 1_000_000);
+    let closed = file.close()?;
+    wbs_log::information("sprockets", &format!("closed {} ({megabytes} MB)", path.display()));
+    let trouble = tell_closed(identifier, &path, closed);
+    keep_newest_trouble(&mut lock(state()).errors, trouble);
+    Ok(())
+}
+
+/// Puts what the close gave in the sidecar and in the row of the status. Gives the message of a file that could not be
+/// made read-only, which goes to the log too. The capture goes on.
+fn tell_closed(identifier: &Uuid, path: &Path, closed: Closed) -> Option<String> {
+    mix_follow::seal_sidecar(path, identifier, &closed.checksum);
+    let trouble = closed.not_read_only.map(|reason| format!("{NOT_READ_ONLY} {}: {reason}", path.display()));
+    change_row(identifier, |row| {
+        row.audio_checksum = Some(closed.checksum);
+        row.read_only = Some(trouble.is_none());
+    });
+    if let Some(message) = &trouble {
+        wbs_log::warn("sprockets", message);
+    }
+    trouble
+}
+
+/// Keeps one message of a file that is not read-only in `errors`: the newest, or none when the newest file is.
+///
+/// Why: a long capture onto a disk without permissions closes a file each ten minutes.
+fn keep_newest_trouble(errors: &mut Vec<String>, trouble: Option<String>) {
+    errors.retain(|error| !error.starts_with(NOT_READ_ONLY));
+    errors.extend(trouble);
+}
+
+/// The writer thread: it opens, writes and closes the files away from the audio.
+///
+/// Errors go to the log and to the `error` of the status. A file that could not be written to its end stays writable and
+/// has no checksum: derive.rs can make a repaired copy of it.
+pub(super) fn writer(commands: Receiver<Command>) {
+    let mut open: Vec<(u64, Uuid, WaveWriter)> = Vec::new();
+    let fail = |what: &str, path: &Path, error: std::io::Error| {
         let message = format!("{what} {}: {error}", path.display());
         wbs_log::warn("sprockets", &message);
         lock(state()).errors.push(message);
     };
     while let Ok(command) = commands.recv() {
         match command {
-            Command::Open { id, identifier, path, header } => {
-                match create(&path, &header.bytes) {
-                    Ok(file) => {
-                        wbs_log::information("sprockets", &format!("capturing {}", path.display()));
-                        open.push((id, Open { file, identifier, size_at: header.size_at, checksum_at: header.checksum_at, data: 0, checksum: Sha256::new(), synced: Instant::now(), path }));
-                    }
-                    Err(error) => fail("could not open", &path, error),
-                }
-            }
+            Command::Open { id, identifier, path, header, sidecar } => match open_recording(&identifier, &path, &header, sidecar) {
+                Ok(file) => open.push((id, identifier, file)),
+                Err(error) => fail("could not open", &path, error),
+            },
             Command::Data { id, bytes } => {
-                if let Some((_, open_file)) = open.iter_mut().find(|(open_id, _)| *open_id == id) {
-                    let result = open_file.file.write_all(&bytes).and_then(|_| {
-                        open_file.data += bytes.len() as u64;
-                        open_file.checksum.update(&bytes);
-                        if open_file.synced.elapsed() >= Duration::from_secs(1) { open_file.synced = Instant::now(); fix(open_file) } else { Ok(()) }
-                    });
-                    if let Err(error) = result {
-                        let path = open_file.path.clone();
-                        open.retain(|(open_id, _)| *open_id != id);
-                        fail("could not write", &path, error);
+                if let Some(position) = open.iter().position(|(open_id, ..)| *open_id == id) {
+                    if let Err(error) = open[position].2.write(&bytes) {
+                        fail("could not write", &open.remove(position).2.path, error);
                     }
                 }
             }
             Command::Close { id } => {
-                if let Some(position) = open.iter().position(|(open_id, _)| *open_id == id) {
-                    let (_, mut open_file) = open.remove(position);
-                    if open_file.data % 2 == 1 { let _ = open_file.file.write_all(&[0]); }
-                    let (path, megabytes) = (open_file.path.clone(), open_file.data / 1_000_000);
-                    match fix(&mut open_file).and_then(|_| seal(open_file)) {
-                        Ok(()) => wbs_log::information("sprockets", &format!("closed {} ({megabytes} MB)", path.display())),
-                        Err(error) => fail("could not close", &path, error),
+                if let Some(position) = open.iter().position(|(open_id, ..)| *open_id == id) {
+                    let (_, identifier, file) = open.remove(position);
+                    let path = file.path.clone();
+                    if let Err(error) = close_recording(&identifier, file) {
+                        fail("could not close", &path, error);
                     }
                 }
             }
@@ -215,20 +323,66 @@ mod tests {
     /// The writer thread tells the status the checksum of the file that it closed.
     #[test]
     fn the_status_gets_the_checksum_at_the_close() {
-        use super::super::{identity, FileRow};
+        use super::super::identity;
         let folder = identity::tests::Folder::new("status");
         let identifier = identity::new_identifier(0);
         let path = folder.0.join("take.wav");
         let header = broadcast_wave_header(&["ONE".into()], 0, "2026-12-30", "00:00:00.00", "100", &identifier);
-        lock(state()).files.push_back(FileRow { identifier, audio_checksum: None, path: path.to_string_lossy().into_owned(), timecode: String::new(), tracks: 1, samples: 2, open: true });
+        lock(state()).files.push_back(FileRow { identifier, audio_checksum: None, read_only: None, path: path.to_string_lossy().into_owned(), timecode: String::new(), tracks: 1, samples: 2, open: true });
         let (commands, received) = std::sync::mpsc::channel();
-        for command in [Command::Open { id: 1, identifier, path, header }, Command::Data { id: 1, bytes: vec![1, 2, 3] }, Command::Data { id: 1, bytes: vec![4, 5, 6] }, Command::Close { id: 1 }] {
+        for command in [Command::Open { id: 1, identifier, path, header, sidecar: json!({}) }, Command::Data { id: 1, bytes: vec![1, 2, 3] }, Command::Data { id: 1, bytes: vec![4, 5, 6] }, Command::Close { id: 1 }] {
             commands.send(command).unwrap();
         }
         drop(commands);
         writer(received);
         let status = super::super::status();
         let row = status["files"].as_array().unwrap().iter().find(|row| row["uuid"] == serde_json::json!(identifier.to_string())).unwrap();
+        assert_eq!(row["read_only"], json!(true));
         assert_eq!(row["audio_sha256"], serde_json::json!(checksum_text(Sha256::new_with_prefix([1u8, 2, 3, 4, 5, 6]))));
+    }
+
+    /// Why: two Taps that record to one folder ask for the same name in the same second. Neither take is lost.
+    #[test]
+    fn a_name_that_is_taken_is_kept_and_the_take_gets_another() {
+        use super::super::identity;
+        let folder = identity::tests::Folder::new("taken");
+        let (taken, identifier) = (folder.0.join("take.wav"), identity::new_identifier(0));
+        std::fs::write(&taken, "the take of another Tap").unwrap();
+        std::fs::write(folder.0.join("take.wav.json"), "its sidecar").unwrap();
+        lock(state()).files.push_back(FileRow { identifier, audio_checksum: None, read_only: None, path: taken.to_string_lossy().into_owned(), timecode: String::new(), tracks: 1, samples: 1, open: true });
+        let header = broadcast_wave_header(&["ONE".into()], 0, "2026-12-30", "00:00:00.00", "100", &identifier);
+        let (commands, received) = std::sync::mpsc::channel();
+        let sidecar = json!({"file": "take.wav", "asset": {"uuid": identifier.to_string()}});
+        for command in [Command::Open { id: 1, identifier, path: taken.clone(), header, sidecar }, Command::Data { id: 1, bytes: vec![1, 2, 3] }, Command::Close { id: 1 }] {
+            commands.send(command).unwrap();
+        }
+        drop(commands);
+        writer(received);
+        let second = folder.0.join("take (2).wav");
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "the take of another Tap");
+        assert_eq!(std::fs::read_to_string(folder.0.join("take.wav.json")).unwrap(), "its sidecar");
+        assert_eq!(identity::read_identity(&second).unwrap().identifier, Some(identifier));
+        let sidecar: Value = serde_json::from_str(&std::fs::read_to_string(folder.0.join("take (2).wav.json")).unwrap()).unwrap();
+        assert_eq!(sidecar["file"], json!("take (2).wav"));
+        assert!(sidecar["asset"]["audio_sha256"].is_string());
+        assert!(lock(state()).files.iter().any(|row| row.identifier == identifier && row.path == second.to_string_lossy()));
+    }
+
+    /// Why: a disk without permissions must not stop a recording, and must not be silent.
+    #[test]
+    fn a_file_that_is_not_read_only_is_told_in_the_status() {
+        let identifier = super::super::identity::new_identifier(0);
+        lock(state()).files.push_back(FileRow { identifier, audio_checksum: None, read_only: None, path: "card.wav".into(), timecode: String::new(), tracks: 1, samples: 1, open: false });
+        let closed = || Closed { checksum: "0".repeat(CHECKSUM_LENGTH), not_read_only: Some("the disk does not keep file permissions".into()) };
+        let trouble = tell_closed(&identifier, Path::new("card.wav"), closed());
+        let status = super::super::status();
+        let row = status["files"].as_array().unwrap().iter().find(|row| row["uuid"] == json!(identifier.to_string())).unwrap();
+        assert_eq!((&row["read_only"], row["audio_sha256"].is_string()), (&json!(false), true));
+        let mut errors = vec!["could not open other.wav".to_string()];
+        keep_newest_trouble(&mut errors, trouble.clone());
+        keep_newest_trouble(&mut errors, trouble);
+        assert_eq!(errors, ["could not open other.wav", "finished but not read-only: card.wav: the disk does not keep file permissions"]);
+        keep_newest_trouble(&mut errors, None);
+        assert_eq!(errors.len(), 1);
     }
 }
