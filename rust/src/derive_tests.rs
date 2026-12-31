@@ -116,6 +116,28 @@ fn a_take_cut_short_is_repaired_in_a_copy() {
     assert!(ask(&folder.0, repaired, json!({"make": "repair"})).unwrap_err().contains("nothing to repair"));
 }
 
+/// The names of the tracks and the format of the audio are in two places. The new file follows the audio.
+#[test]
+fn a_file_with_fewer_names_than_tracks_keeps_its_tracks() {
+    let folder = Folder::new("names");
+    let write = |name: &str, tracks: usize| {
+        let identifier = new_identifier(0);
+        let header = super::super::broadcast_wave_header(&vec!["ONE".to_string(); tracks], 0, "2026-12-30", "00:00:00.00", "100", &identifier);
+        let mut bytes = header.bytes;
+        let last = bytes.windows(7).rposition(|window| window == b"<TRACK>").unwrap();
+        bytes[last..last + 7].copy_from_slice(b"<OTHER>");
+        bytes.extend(vec![1u8; tracks * SAMPLE_SIZE * 2]);
+        let path = folder.0.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() - Duration::from_secs(60)).unwrap();
+        identifier
+    };
+    let made = ask(&folder.0, write("two.wav", 2), json!({"make": "repair"})).unwrap();
+    let details = read_details(Path::new(made["path"].as_str().unwrap())).unwrap();
+    assert_eq!((details.frame_size, details.audio_length()), (2 * SAMPLE_SIZE as u64, 4 * SAMPLE_SIZE as u64));
+    assert!(ask(&folder.0, write("many.wav", super::super::MOST_TRACKS + 1), json!({"make": "repair"})).unwrap_err().contains("not 24-bit"));
+}
+
 #[test]
 fn a_take_that_is_still_written_is_left_alone() {
     let folder = Folder::new("still");

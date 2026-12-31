@@ -121,16 +121,18 @@ impl Source {
     /// Reads the headers of the file at `path`. An export and a repair take only the format that SPROCKETS writes. A FLAC
     /// copy takes 16 bits and other sample rates too, because it changes no sample.
     fn read(identifier: Uuid, path: PathBuf, takes_all: bool) -> Result<Source, String> {
-        let details = read_details(&path)?;
+        let mut details = read_details(&path)?;
         let field = |at: usize| details.format.get(at..at + 2).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
         let sample_rate = details.format.get(4..8).map_or(0, |bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
         let (channel_count, bit_depth) = (field(2), field(14));
-        let whole = channel_count > 0 && details.frame_size == u64::from(channel_count) * u64::from(bit_depth / 8);
+        let whole = (1..=super::MOST_TRACKS).contains(&usize::from(channel_count)) && details.frame_size == u64::from(channel_count) * u64::from(bit_depth / 8);
         let known = if takes_all { matches!(bit_depth, 16 | 24) } else { bit_depth == 24 && sample_rate == RATE };
         if !matches!(field(0), 1 | 0xFFFE) || !known || !whole {
             let wanted = if takes_all { "16-bit or 24-bit PCM (Pulse-Code Modulation)".into() } else { format!("24-bit PCM (Pulse-Code Modulation) at {RATE} Hz") };
             return Err(format!("{}: not {wanted}", path.display()));
         }
+        // The new header has a track for each name, so a file whose list of names has another length would get wrong audio.
+        details.track_names.resize(usize::from(channel_count), String::new());
         Ok(Source { path, identifier, details, channel_count, sample_rate, bit_depth })
     }
 
