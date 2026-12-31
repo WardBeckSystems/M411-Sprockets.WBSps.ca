@@ -138,6 +138,7 @@ enum Mode {
 }
 
 /// One row of the files list in the status (the newest 12 files).
+#[derive(Clone)]
 struct FileRow {
     identifier: uuid::Uuid,
     /// The checksum of the audio. None until the writer thread has closed the file.
@@ -152,6 +153,7 @@ struct FileRow {
 }
 
 /// The state of the whole machine. Why: one lock keeps the API (Application Programming Interface) and the audio thread in step.
+#[derive(Clone)]
 struct Sprockets {
     tracks: Vec<Track>,
     mode: Mode,
@@ -185,6 +187,7 @@ struct Sprockets {
 ///
 /// Why: the user asked for it (user, 2026-12-04: "a record head playout that is a single MXL flow in and out for the
 /// record buffer and the playback buffer head … so the user can move the sprocket to head offset to make sync").
+#[derive(Clone)]
 struct Film {
     /// The one input flow of the machine, sent to the amplifiers (channel n to track n). Empty when each amplifier picks its own.
     input: String,
@@ -368,7 +371,9 @@ impl Sprockets {
 
 /// Gives the status of the machine (GET /api/sprockets). Why: the face polls it, and the plugin replies with it.
 pub fn status() -> Value {
-    let mut status = lock(state()).json();
+    // The text is built from a copy: it looks at the disks and the drives, and the audio thread waits for the lock.
+    let machine = lock(state()).clone();
+    let mut status = machine.json();
     // Read after the state is let go. Why: the A/V record key holds its take while it locks the state (a deadlock else).
     status["av"] = av_record::status();
     status
