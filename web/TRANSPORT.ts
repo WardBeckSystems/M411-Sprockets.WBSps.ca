@@ -18,24 +18,24 @@ const TRANSPORT_WIDTH = 81.28;
 export const FRAME_RATES = ['24', '25', '29.97', '30', '100'];
 /** The panel of the transport: LOCK, the rate keys, IN, OUT, BIN, ENABLE CAPTURE and its lamps. */
 const TRANSPORT_PANEL: Panel = {
-  w: TRANSPORT_WIDTH, top: 128, bottom: 4,
+  width: TRANSPORT_WIDTH, top: 128, bottom: 4,
   items: [
-    { kind: 'led', label: 'LOCK: NTP synchronized', at: [10, 100], colour: 'green', meter: 'lock' }, { kind: 'text', at: [10, 95], s: 'LOCK', size: 2.1 },
+    { kind: 'led', label: 'LOCK: NTP synchronized', at: [10, 100], colour: 'green', meter: 'lock' }, { kind: 'text', at: [10, 95], text: 'LOCK', size: 2.1 },
     ...FRAME_RATES.flatMap((rate, rateIndex): PanelItem[] => [
-      { kind: 'push', key: 'fps', label: `${rate} fps`, at: [25 + rateIndex * 12.5, 100], d: 6.5, colour: 'black', value: rateIndex },
-      { kind: 'text', at: [25 + rateIndex * 12.5, 95], s: rate, size: 2.1 },
+      { kind: 'push', key: 'fps', label: `${rate} fps`, at: [25 + rateIndex * 12.5, 100], diameter: 6.5, colour: 'black', value: rateIndex },
+      { kind: 'text', at: [25 + rateIndex * 12.5, 95], text: rate, size: 2.1 },
     ]),
-    { kind: 'push', key: 'in', label: 'IN: mark the timecode now (again: clear)', at: [10, 82], d: 8, colour: 'white' }, { kind: 'text', at: [10, 76.5], s: 'IN', size: 2.2 },
-    { kind: 'push', key: 'out', label: 'OUT: mark the timecode now (again: clear)', at: [10, 66], d: 8, colour: 'white' }, { kind: 'text', at: [10, 60.5], s: 'OUT', size: 2.2 },
-    { kind: 'text', at: [10, 53.8], s: 'BIN', size: 2.2 },
-    { kind: 'push', key: 'capture', label: 'ENABLE CAPTURE', at: [16, 40], d: 13, colour: 'red' },
+    { kind: 'push', key: 'in', label: 'IN: mark the timecode now (again: clear)', at: [10, 82], diameter: 8, colour: 'white' }, { kind: 'text', at: [10, 76.5], text: 'IN', size: 2.2 },
+    { kind: 'push', key: 'out', label: 'OUT: mark the timecode now (again: clear)', at: [10, 66], diameter: 8, colour: 'white' }, { kind: 'text', at: [10, 60.5], text: 'OUT', size: 2.2 },
+    { kind: 'text', at: [10, 53.8], text: 'BIN', size: 2.2 },
+    { kind: 'push', key: 'capture', label: 'ENABLE CAPTURE', at: [16, 40], diameter: 13, colour: 'red' },
     { kind: 'led', label: 'waiting for IN', at: [8, 27], colour: 'amber', meter: 'wait' },
     { kind: 'led', label: 'capturing', at: [24, 27], colour: 'red', meter: 'roll' },
-    { kind: 'text', at: [16, 21], s: 'ENABLE CAPTURE', size: 2.2 },
-    { kind: 'push', key: 'av', label: 'A/V REC: audio and video start and stop on one frame boundary', at: [40, 40], d: 13, colour: 'red' },
+    { kind: 'text', at: [16, 21], text: 'ENABLE CAPTURE', size: 2.2 },
+    { kind: 'push', key: 'av', label: 'A/V REC: audio and video start and stop on one frame boundary', at: [40, 40], diameter: 13, colour: 'red' },
     { kind: 'led', label: 'A/V recording', at: [33, 27], colour: 'red', meter: 'av' },
     { kind: 'led', label: 'A/V alarm: a recorder stopped, a disk is low or the timecodes differ', at: [47, 27], colour: 'amber', meter: 'alarm' },
-    { kind: 'text', at: [40, 21], s: 'A/V REC', size: 2.2 },
+    { kind: 'text', at: [40, 21], text: 'A/V REC', size: 2.2 },
   ],
 };
 /** Gives a part drawn over the panel, at its corners in panel millimetres. */

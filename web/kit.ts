@@ -46,7 +46,7 @@ export const dotMatrix = (text: string, columns = text.length): string => {
 
 /** Gives a key, its legend and its lamp, across the panel (like the rows of the COMS). */
 export const keyRow = (key: string, label: string, height: number, colour: 'red' | 'white' | 'black', lamp: string, led: 'red' | 'amber' | 'green' = 'green'): PanelItem[] => [
-  { kind: 'push', key, label, at: [9, height], d: 8, colour },
-  { kind: 'text', at: [22, height], s: label, size: 2.3 },
+  { kind: 'push', key, label, at: [9, height], diameter: 8, colour },
+  { kind: 'text', at: [22, height], text: label, size: 2.3 },
   { kind: 'led', label, at: [34, height], colour: led, meter: lamp },
 ];

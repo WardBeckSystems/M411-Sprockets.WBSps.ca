@@ -24,7 +24,7 @@
 
 import { renderDotMatrix } from '../../src/views/xtm/lib/dot-matrix';
 import { type Sprockets } from './sprockets';
-import { putVar } from '../../src/modules/visible-loop';
+import { putVariable } from '../../src/modules/visible-loop';
 import { escapeMarkup } from '../../src/core/escape-markup';
 
 /** The `film` part of the GET /api/sprockets reply. */
@@ -330,10 +330,10 @@ export function laneOf(tracks: number, lane: number): { top: number; height: num
 export function paintFilm(element: HTMLElement, film: Film | undefined, perforations: number, online: boolean): void {
   if (!film) return;
   // The seconds that a perforation takes to pass, as shown (SHOWN_PERFORATIONS_A_SECOND). sprockets.css turns each wheel and moves each row from it.
-  putVar(element, '--film-perf', `${(1 / (Math.max(1, film.film_fps * film.perfs_per_frame) * shownScale(film))).toFixed(5)}s`);
+  putVariable(element, '--film-perf', `${(1 / (Math.max(1, film.film_fps * film.perfs_per_frame) * shownScale(film))).toFixed(5)}s`);
   const lit = (decibels: number | undefined) => online && (decibels ?? -120) > -60;
   const level = (decibels: number | undefined) => (online ? Math.max(0, Math.min(1, ((decibels ?? -120) + 60) / 60)) : 0);
-  element.querySelectorAll<SVGElement>('[data-film-lane]').forEach((laneRectangle) => { const lane = +laneRectangle.getAttribute('data-film-lane')!; putVar(laneRectangle, '--a', level(Math.max(film.in[lane] ?? -120, film.out[lane] ?? -120)).toFixed(2)); });
+  element.querySelectorAll<SVGElement>('[data-film-lane]').forEach((laneRectangle) => { const lane = +laneRectangle.getAttribute('data-film-lane')!; putVariable(laneRectangle, '--a', level(Math.max(film.in[lane] ?? -120, film.out[lane] ?? -120)).toFixed(2)); });
   element.querySelectorAll<SVGElement>('[data-film-record-gap]').forEach((gap) => gap.classList.toggle('lit', lit(film.in[+gap.getAttribute('data-film-record-gap')!])));
   element.querySelectorAll<SVGElement>('[data-film-play-gap]').forEach((gap) => gap.classList.toggle('lit', lit(film.out[+gap.getAttribute('data-film-play-gap')!])));
   element.querySelectorAll<SVGElement>('[data-film-gap="record"]').forEach((gap) => gap.classList.toggle('lit', lit(Math.max(...film.in, -120))));

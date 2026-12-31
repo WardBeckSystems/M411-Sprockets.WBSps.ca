@@ -23,9 +23,9 @@
  */
 
 import { installKnobDefs, toT, fromT } from '../../src/modules/insert-rack';
-import { knobDragT, wheelT } from '../../src/modules/knob-drag';
+import { knobDragTravel, wheelTravel } from '../../src/modules/knob-drag';
 import { racks } from '../../src/audio/engine/racks';
-import { shownFrames, putText, putVar, drawWhenShown } from '../../src/modules/visible-loop';
+import { shownFrames, putText, putVariable, drawWhenShown } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 import { Pod22Rack8 } from '../../src/meters/pod22';
 import { sprockets, timecodeLabel, type Track } from './sprockets';
@@ -310,7 +310,7 @@ export class SprocketsView {
     const knob = sprockets.online ? this.knobOf(pointerEvent) : null;
     if (!knob || pointerEvent.button > 0) return;
     // The drag law (src/modules/knob-drag.ts): up / down, 200 pixels for the sweep; a tap changes nothing.
-    knobDragT(pointerEvent, knob.knob, GAIN, toT(GAIN, knob.track.gain_db), (position) => this.turn(knob.knob, position), (moved) => { this.dragging = false; if (moved) this.render(); });
+    knobDragTravel(pointerEvent, knob.knob, GAIN, toT(GAIN, knob.track.gain_db), (position) => this.turn(knob.knob, position), (moved) => { this.dragging = false; if (moved) this.render(); });
     this.dragging = true;
   }
 
@@ -320,7 +320,7 @@ export class SprocketsView {
     const knob = sprockets.online ? this.knobOf(wheelEvent) : null;
     if (!knob) return;
     wheelEvent.preventDefault();
-    const step = wheelT(wheelEvent, GAIN);
+    const step = wheelTravel(wheelEvent, GAIN);
     if (step) this.turn(knob.knob, toT(GAIN, knob.track.gain_db) + step);
   }
 
@@ -371,7 +371,7 @@ export class SprocketsView {
     this.element.querySelectorAll<HTMLElement>('[data-lb-band]').forEach((band) => {
       const bandKey = band.dataset.lbBand!, trackNumber = +(bandKey.match(/\d+$/)?.[0] ?? 0);
       const levels = bandKey.startsWith('in') ? state.tracks[trackNumber - 1]?.inputs ?? [] : bandKey === 'out' ? state.tracks.map((track) => track.dbfs) : [state.tracks[trackNumber - 1]?.dbfs ?? -120];
-      band.querySelectorAll<HTMLElement>('b').forEach((bar, channel) => putVar(bar, '--h', heightOf(levels[channel])));
+      band.querySelectorAll<HTMLElement>('b').forEach((bar, channel) => putVariable(bar, '--h', heightOf(levels[channel])));
     });
   }
 
