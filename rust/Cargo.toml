@@ -1,7 +1,7 @@
 [package]
 name = "wbs-sprockets"
 description = "SPROCKETS (the XTM's SPROCKETS tab): the timecode-locked multitrack Broadcast WAVE recorder and player"
-version = "26.12.30"
+version = "26.12.31"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
