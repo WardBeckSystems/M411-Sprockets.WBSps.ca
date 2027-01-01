@@ -2,6 +2,7 @@
   "views": [
     {"view": "sprockets", "minModules": 2, "models": ["M411"], "goldenText": false}
   ],
+  "checks": ["node SUB MODULE - Sprockets.WBSps.ca/test/picked-microphones.test.mjs"],
   "rust": {"crates": ["wbs-sprockets"]},
   "api": [
     {"path": "/api/sprockets", "keys": ["tracks", "state", "fps", "tc", "folder"]}

@@ -29,6 +29,7 @@ impl Plugin for SprocketsPlugin {
             "/api/sprockets" => Some(Ok(json_reply(&crate::status()))),
             "/api/sprockets/asset" => Some(crate::asset(query).map(|reply| json_reply(&reply))),
             "/api/sprockets/declaration" => Some(Ok(json_reply(&crate::declarations()))),
+            "/api/sprockets/replay" => Some(crate::replay(query).map(|reply| json_reply(&reply))),
             // what each master is made of, every source with its SDP, place in space and time, and the ANC (ancillary) data (the flux capacitor's list)
             "/api/mixmanifest" => Some(Ok(json_reply(&serde_json::json!({"masters": wbs_rackio::manifest::manifest_json(&wbs_rackio::manifest::snapshot()), "anc": wbs_rackio::manifest::anc_snapshot()})))),
             _ => None,
@@ -103,10 +104,11 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     if !tracks.is_empty() {
         hop = hop.step(tracks.join("; "));
     }
-    // The play head reads the magnetic film off the disk, so the film is its origin. The record head with no track set
-    // waits for one by design (idle). Why: the signal map, XTM (Ward-Beck XTM console) #25.
+    // The play head reads the last seconds of what the record head took, from a loop in memory (engine.rs): it is a
+    // confidence head, not a player of the files. The film is its origin. The record head with no track set waits for
+    // one by design (idle). Why: the signal map, XTM (Ward-Beck XTM console) #25; the words, XTM #430.
     Some(if play {
-        hop.origin("mag film: SPROCKETS BWF files").step("Recorded to the mag film (BWF files, time-stamped with house timecode), played back off the play head")
+        hop.origin("mag film: the SPROCKETS record head").step("Read back off the play head from a loop in memory, a few perforations after the record head (the BWF files on the disk are not played)")
     } else if tracks.is_empty() {
         hop.step("SPROCKETS record head: the M411 tracks, one channel each").idle()
     } else {

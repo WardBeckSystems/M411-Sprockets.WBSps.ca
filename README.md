@@ -555,6 +555,8 @@ POST /api/sprockets   {track: {n, flow?, ch?: 0 (mono sum) | 1…, gain_db?: -20
 - `GET` and `POST /api/sprockets/declaration`: what is declared for the recordings. See [The capture context](#the-capture-context).
 - `n` is the number of a track, 1 … the number of tracks (8 at the start, max. 64).
 - `{follow_mix: bool}` is also a POST field, and `GET` gives `follow_mix` (default `true`). See [Follow mix](#follow-mix).
+- `{record_strips: true}` is also a POST field. See [Record strips](#record-strips).
+- `GET /api/sprockets/replay?day=2026-12-30` lists the recordings of a day. See [The recordings of a day](#the-recordings-of-a-day).
 - `GET /api/mixmanifest` gives `{masters, anc}`: each master with its sources, and the ANC (ancillary) data.
 - The Tap keeps the settings in `sprockets.json` beside its log. A restart never switches capture on.
 - The parameters `sprockets/…` (CAPTURE, FPS, IN, OUT and the first eight M411 tracks) go to IS-07, IS-12, the API
@@ -587,7 +589,7 @@ All of them, with their values now: `GET /api/params`.
 Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.ca/tree/main/rust/src)
 
 <details>
-<summary>30 public items</summary>
+<summary>31 public items</summary>
 
 | Public item | What it does |
 |---|---|
@@ -615,6 +617,7 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 | `const FILM_CHANNELS: usize = 8` | The number of tracks on the heads with nothing on them. |
 | `fn status() -> Value` | Gives the status of the machine (GET /api/sprockets). |
 | `fn asset(query: &str) -> Result<Value, String>` | Finds the recording that `query` names (GET /api/sprockets/asset?uuid=…&check=1) in every folder that the bin can be. |
+| `fn replay(query: &str) -> Result<Value, String>` | Lists the recordings of a day for REPLAY (GET /api/sprockets/replay?day=2026-12-30): each capture as one recording (its files joined), and the files that … |
 | `fn derive(request: &Map<String, Value>) -> Result<Value, String>` | Makes a new file from a recording (POST /api/sprockets/asset): an export with a recipe, or a repaired copy. |
 | `fn declarations() -> Value` | Gives what is declared for the recordings (GET /api/sprockets/declaration), names of people too. |
 | `fn declare(changes: &Map<String, Value>) -> Result<Value, String>` | Declares the room, the operator, or the microphone, preamplifier gain and performer of a source (POST /api/sprockets/declaration). |
@@ -659,7 +662,7 @@ Crate [`wbs-sprockets`](https://github.com/WardBeckSystems/M411-Sprockets.WBSps.
 | `const mmss` | [web/kit.ts](web/kit.ts) | Gives seconds as minutes and seconds, `MM:SS`. |
 | `const dotMatrix` | [web/kit.ts](web/kit.ts) | Gives a red dot-matrix screen of `cols` characters. |
 | `const keyRow` | [web/kit.ts](web/kit.ts) | Gives a key, its legend and its lamp, across the panel (like the rows of the COMS). |
-| `pickedSources(picks, strips, declared)` | [web/picked-microphones.ts](web/picked-microphones.ts) | Gives the sources to declare: each picked strip with a flow, and `null` for a flow whose pick is gone. |
+| `pickedSources(picks, strips, declared, secondPicks)` | [web/picked-microphones.ts](web/picked-microphones.ts) | Gives the sources to declare: each picked input of a strip with a flow, and `null` for a flow whose pick is gone. |
 | `declarePickedMicrophones(tap)` | [web/picked-microphones.ts](web/picked-microphones.ts) | Sends the picks to the Tap at `tap`. |
 | `const RATE` | [web/sprockets.ts](web/sprockets.ts) | The sample rate of the machine, in hertz (the Tap's RATE). |
 | `const TRACKS` | [web/sprockets.ts](web/sprockets.ts) | The number of tracks at the start. |
@@ -747,6 +750,48 @@ each source of the masters, one time each (max. 64). Each of these tracks is arm
 
 Each Broadcast WAVE file gets a sidecar file `<name>.wav.json` (schema `wbs-sprockets-sidecar/1`). It gives the start
 time, the tracks, the masters with their sources, and the ANC data.
+
+## Record strips
+
+`POST /api/sprockets {"record_strips": true}` puts each FADERS strip that has a source on its own armed tracks, in the
+order of the strips. The purpose is REPLAY (XTM #430): a recording that can be played back onto the same strips.
+
+- A mono strip takes one track (channel 1 of its flow). A stereo strip takes two (channels 1 and 2). This is what the
+  strip itself takes of its flow. Follow mix is different: it leaves out a strip that is off or that only feeds a SUB,
+  and each of its tracks is the average of all channels of a flow.
+- GAIN is 0 and the three equaliser trims are out: the track is the flow before the SENS of the strip.
+- `GET` gives `strip` and `side` on each track (`side` 1: mono or left, 2: right; 0 and 0: no strip). The sidecar of
+  each file has them too (`null` for a track of no strip). A flow, a channel or an input set by hand takes them away.
+- The machine has max. 64 tracks. The strips that get no track are in `strips_left_out` of `GET`. A stereo strip is
+  never cut in two.
+- `follow_mix` goes off, so that a capture does not put the mix over these tracks.
+- It is refused while a take rolls, and when FADERS has no strip with a source.
+- The face has no key for it yet.
+
+FADERS gives the list of its strips through the registry of the Tap (the `anc` entry `faders` of `GET
+/api/mixmanifest`). It is the input in use of each strip, never a playback flow.
+
+## The recordings of a day
+
+`GET /api/sprockets/replay?day=2026-12-30` reads the folder of that day in each folder of the BIN. It reads the headers
+and the sidecars, not the audio.
+
+```
+{"day": "2026-12-30",
+ "recordings": [{"uuid": "0199…", "date": "2026-12-30", "start": "19:00:00:00", "seconds": 5400, "tracks": 24,
+                 "files": 9, "strips": [1, 2, 5], "sidecar": true}],
+ "refused": ["…/2026-12-30 21.40.00.wav: the file is open (a capture writes it), or it was never closed"]}
+```
+
+- A capture cuts a file each 10 minutes, with 1 second that the next file has too. Here the files of one capture are
+  one recording, joined by the sample at which each file starts. The shared second is read one time.
+- `uuid` is the UUID of the first file. `start` is the time code of the first sample, at the frame rate of the machine.
+- A change of the armed tracks starts another recording, and so does another capture.
+- A file with no sidecar is listed by the date and time in its header, and names no strip (`sidecar: false`).
+- Refused, each with its reason: a file that is open, a FLAC copy, and a file that is not 48 kHz, 24 bit.
+
+**Not built yet:** the player of these recordings (load, play, stop, locate, loop, assign) and its flows
+`wbs-sprockets-strip-<n>`. The PLAY head of the machine still reads a loop in memory, not the files.
 
 ## Install
 

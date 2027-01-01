@@ -32,6 +32,9 @@
 //! POST /api/sprockets/asset   {uuid, make: "export" | "repair" | "flac", …}   a new file made from a recording (derive.rs)
 //! GET  /api/sprockets/declaration   what an operator declared for the recordings (declaration.rs)
 //! POST /api/sprockets/declaration   {room?, operator?, sources?: [{flow, channel?, microphone?, …}]}
+//! GET  /api/sprockets/replay?day=2026-12-30   the recordings of a day that REPLAY can play, each capture as one
+//!                        recording, and the files that it refuses with the reason (replay_files.rs)
+//! POST /api/sprockets   {record_strips: true}   each FADERS strip with a source on its own armed tracks (record_strips.rs)
 //! POST /api/sprockets   {av: true | false} (audio and video on one frame boundary, av_record.rs) ·
 //!                       {track: {n: 1…, flow?, `ch`?: 0 (mono sum) | 1…, gain_db?: -20…20, lo_db?, hi_db?, gap_db?, scratch?, arm?}} ·
 //!                       {tracks: 1…64} · {input: flow} · {film: {offset_perfs}} ·
@@ -65,6 +68,8 @@ mod mix_follow;
 mod outbox;
 mod plugin;
 mod protection;
+mod record_strips;
+mod replay_files;
 mod store;
 mod timecode;
 pub use broadcast_wave::{broadcast_wave_header, WaveHeader};
@@ -128,6 +133,10 @@ struct Track {
     rms: f64,
     /// The peak of each channel of the input in the last block (linear).
     inputs: Vec<f64>,
+    /// The FADERS strip that this track records (1 … 128), with `side` 1 (mono, or left) or 2 (right); 0: none
+    /// (record_strips.rs). A flow, a channel or an input picked by hand takes it away.
+    strip: usize,
+    side: usize,
 }
 
 /// The capture mode.
@@ -180,6 +189,8 @@ struct Sprockets {
     film: Film,
     /// FOLLOW MIX: a capture records the masters and everything that sums into them, when no track was picked by hand.
     follow_mix: bool,
+    /// The strips that the last `record_strips` could not give a track (past the most tracks). Not saved.
+    strips_left_out: Vec<usize>,
 }
 
 /// The FILM: magnetic film (full-coat, sepmag) that moves past a RECORD head and a PLAY head. What comes in at the
@@ -261,7 +272,7 @@ fn state() -> &'static Mutex<Sprockets> {
 impl Sprockets {
     /// Gives the state at the start: TRACKS blank tracks, no capture, the default folder.
     fn fresh() -> Sprockets {
-        let blank_track = Track { flow: String::new(), label: String::new(), channel: 0, gain_decibels: 0.0, low_decibels: 0.0, high_decibels: 0.0, gap_decibels: 0.0, scratch: false, arm: false, peak: 0.0, rms: 0.0, inputs: Vec::new() };
+        let blank_track = Track { flow: String::new(), label: String::new(), channel: 0, gain_decibels: 0.0, low_decibels: 0.0, high_decibels: 0.0, gap_decibels: 0.0, scratch: false, arm: false, peak: 0.0, rms: 0.0, inputs: Vec::new(), strip: 0, side: 0 };
         Sprockets {
             tracks: vec![blank_track; TRACKS],
             mode: Mode::Off,
@@ -281,6 +292,7 @@ impl Sprockets {
             errors: Vec::new(),
             dirty: true,
             follow_mix: true,
+            strips_left_out: Vec::new(),
             film: Film { input: String::new(), input_label: String::new(), offset_perforations: 24, input_peaks: Vec::new(), output_peaks: Vec::new(), perforations_run: 0.0, tracks: FILM_CHANNELS },
         }
     }
@@ -347,9 +359,9 @@ impl Sprockets {
         json!({
             "tracks": self.tracks.iter().enumerate().map(|(track_index, track)| json!({
                 "n": track_index + 1, "flow": track.flow, "label": track.label, "ch": track.channel, "gain_db": track.gain_decibels, "lo_db": track.low_decibels, "hi_db": track.high_decibels, "gap_db": track.gap_decibels,
-                "scratch": track.scratch, "arm": track.arm, "dbfs": decibels_full_scale(track.peak), "rms": decibels_full_scale(track.rms), "inputs": track.inputs.iter().map(|peak| decibels_full_scale(*peak)).collect::<Vec<_>>(),
+                "scratch": track.scratch, "arm": track.arm, "strip": track.strip, "side": track.side, "dbfs": decibels_full_scale(track.peak), "rms": decibels_full_scale(track.rms), "inputs": track.inputs.iter().map(|peak| decibels_full_scale(*peak)).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
-            "capture": self.mode != Mode::Off, "follow_mix": self.follow_mix,
+            "capture": self.mode != Mode::Off, "follow_mix": self.follow_mix, "strips_left_out": self.strips_left_out,
             "state": match self.mode { Mode::Off => "off", Mode::Wait => "wait", Mode::Roll => "roll" },
             "in": self.timecode_in.map(|samples_of_day| timecode_label(samples_of_day, &self.frame_rate)).unwrap_or_default(),
             "out": self.timecode_out.map(|samples_of_day| timecode_label(samples_of_day, &self.frame_rate)).unwrap_or_default(),
@@ -387,6 +399,18 @@ pub fn status() -> Value {
 pub fn asset(query: &str) -> Result<Value, String> {
     let value = |key: &str| wbs_plugin::reply::query_value(query, key).unwrap_or_default();
     identity::asset(&value("uuid"), value("check") == "1", &searched_folders())
+}
+
+/// Lists the recordings of a day for REPLAY (GET /api/sprockets/replay?day=2026-12-30): each capture as one recording
+/// (its files joined), and the files that REPLAY refuses, each with its reason. It reads the headers and the sidecars
+/// of the files of that day, not their audio.
+///
+/// What is not here yet: the player of these recordings (load, play, stop, locate, loop, assign) and its flows.
+pub fn replay(query: &str) -> Result<Value, String> {
+    let day = wbs_plugin::reply::query_value(query, "day").ok_or("day is needed: /api/sprockets/replay?day=2026-12-30")?;
+    let frame_rate = lock(state()).frame_rate.clone();
+    let listed = replay_files::list(&searched_folders(), &day);
+    Ok(json!({"day": day, "recordings": listed.recordings.iter().map(|recording| recording.json(&frame_rate)).collect::<Vec<_>>(), "refused": listed.refused}))
 }
 
 /// Makes a new file from a recording (POST /api/sprockets/asset): an export with a recipe, or a repaired copy. The
@@ -492,8 +516,12 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
             }
             track.flow = value;
             track.label.clear();
+            (track.strip, track.side) = (0, 0);
         }
-        if let Some(value) = track_changes.get("ch") { track.channel = number(value, 0.0, wbs_rackio::MAXIMUM_CHANNELS as f64, "ch")? as usize; }
+        if let Some(value) = track_changes.get("ch") {
+            track.channel = number(value, 0.0, wbs_rackio::MAXIMUM_CHANNELS as f64, "ch")? as usize;
+            (track.strip, track.side) = (0, 0);
+        }
         if let Some(value) = track_changes.get("gain_db") { track.gain_decibels = (number(value, -20.0, 20.0, "gain_db")? * 2.0).round() / 2.0; }
         for (key, slot) in [("lo_db", 0), ("hi_db", 1), ("gap_db", 2)] {
             if let Some(value) = track_changes.get(key) {
@@ -509,7 +537,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
     // The number of tracks: one M411 for each, and the film as wide as they need.
     if let Some(value) = changes.get("tracks") {
         let track_count = number(value, 1.0, MOST_TRACKS as f64, "tracks")? as usize;
-        let blank = Track { flow: sprockets.film.input.clone(), label: String::new(), channel: 0, gain_decibels: 0.0, low_decibels: 0.0, high_decibels: 0.0, gap_decibels: 0.0, scratch: false, arm: false, peak: 0.0, rms: 0.0, inputs: Vec::new() };
+        let blank = Track { flow: sprockets.film.input.clone(), label: String::new(), channel: 0, gain_decibels: 0.0, low_decibels: 0.0, high_decibels: 0.0, gap_decibels: 0.0, scratch: false, arm: false, peak: 0.0, rms: 0.0, inputs: Vec::new(), strip: 0, side: 0 };
         let old_count = sprockets.tracks.len();
         sprockets.tracks.resize(track_count, blank);
         if !sprockets.film.input.is_empty() { for track_index in old_count..track_count { sprockets.tracks[track_index].channel = track_index + 1; } }
@@ -526,6 +554,7 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
             track.flow = value.clone();
             track.channel = if value.is_empty() { 0 } else { track_index + 1 };
             track.label.clear();
+            (track.strip, track.side) = (0, 0);
         }
         sprockets.film.input = value;
         sprockets.film.input_label.clear();
@@ -556,6 +585,8 @@ pub fn post(changes: &Map<String, Value>) -> Result<Value, String> {
         let text = value.as_str().unwrap_or_default().trim().to_string();
         set_folder(&mut sprockets, &text);
     }
+    // RECORD STRIPS: each FADERS strip with a source takes its own tracks, over what was picked (record_strips.rs).
+    record_strips::apply(&mut sprockets, changes)?;
     if let Some(value) = changes.get("follow_mix") {
         sprockets.follow_mix = wbs_values::is_switched_on(value);
         // switched on: the masters and their sources take the tracks now, over what was picked
@@ -639,6 +670,7 @@ mod tests {
             tracks: Vec::new(), mode: Mode::Off, timecode_in: None, timecode_out: None, start_at: None, stop_at: None, rolled_at: None, frame_rate: real_state.frame_rate.clone(), folder: String::new(), recent: Vec::new(),
             now: 0, samples_of_day: 0, synced: false, time_protocol_offset: String::new(), files: VecDeque::new(), errors: Vec::new(), dirty: false,
             follow_mix: false,
+            strips_left_out: Vec::new(),
             film: Film { input: String::new(), input_label: String::new(), offset_perforations: 0, input_peaks: Vec::new(), output_peaks: Vec::new(), perforations_run: 0.0, tracks: 1 },
         }
     }
